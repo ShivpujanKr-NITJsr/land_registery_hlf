@@ -1,0 +1,403 @@
+networks:
+  landnet:
+    name: land_registry_network
+
+volumes:
+  orderer_data:
+  peer0_stategov_data:
+  peer0_operator_data:
+  couchdb_stategov_data:
+  couchdb_operator_data:
+  customer_mariadb_data:
+  state_mariadb_data:
+  operator_mariadb_data:
+  keydb_data:
+
+services:
+  # =========================================================================
+  # Hyperledger Fabric Raft Orderer
+  # =========================================================================
+  orderer.land.com:
+    image: hyperledger/fabric-orderer:2.5
+    container_name: orderer.land.com
+    environment:
+      - FABRIC_LOGGING_SPEC=INFO
+      - ORDERER_GENERAL_LISTENADDRESS=0.0.0.0
+      - ORDERER_GENERAL_LISTENPORT=7050
+      - ORDERER_GENERAL_LOCALMSPID=OrdererMSP
+      - ORDERER_GENERAL_LOCALMSPDIR=/var/hyperledger/orderer/msp
+      - ORDERER_GENERAL_TLS_ENABLED=true
+      - ORDERER_GENERAL_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_GENERAL_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_GENERAL_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_GENERAL_CLUSTER_CLIENTCERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_GENERAL_CLUSTER_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_GENERAL_BOOTSTRAPMETHOD=none
+      - ORDERER_CHANNELPARTICIPATION_ENABLED=true
+      - ORDERER_ADMIN_TLS_ENABLED=true
+      - ORDERER_ADMIN_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
+      - ORDERER_ADMIN_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
+      - ORDERER_ADMIN_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_TLS_CLIENTROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_LISTENADDRESS=0.0.0.0:7053
+    working_dir: /root
+    command: orderer
+    volumes:
+      - ./network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/msp:/var/hyperledger/orderer/msp
+      - ./network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls:/var/hyperledger/orderer/tls
+      - orderer_data:/var/hyperledger/production/orderer
+    ports:
+      - "7050:7050"
+      - "7053:7053"
+    networks:
+      - landnet
+
+  # =========================================================================
+  # CouchDB Instances for Fabric Peers
+  # =========================================================================
+  couchdb.stategov:
+    image: couchdb:3.3.3
+    container_name: couchdb.stategov
+    environment:
+      - COUCHDB_USER=admin
+      - COUCHDB_PASSWORD=adminpw
+    ports:
+      - "5984:5984"
+    volumes:
+      - couchdb_stategov_data:/opt/couchdb/data
+    networks:
+      - landnet
+
+  couchdb.operator:
+    image: couchdb:3.3.3
+    container_name: couchdb.operator
+    environment:
+      - COUCHDB_USER=admin
+      - COUCHDB_PASSWORD=adminpw
+    ports:
+      - "6984:5984"
+    volumes:
+      - couchdb_operator_data:/opt/couchdb/data
+    networks:
+      - landnet
+
+  # =========================================================================
+  # Hyperledger Fabric Peers (1 StateGov + 1 LandOperator)
+  # =========================================================================
+  peer0.stategov.land.com:
+    image: hyperledger/fabric-peer:2.5
+    container_name: peer0.stategov.land.com
+    environment:
+      - CORE_VM_ENDPOINT=unix:///host/var/run/docker.sock
+      - CORE_VM_DOCKER_HOSTCONFIG_NETWORKMODE=land_registry_network
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_PROFILE_ENABLED=false
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/fabric/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/fabric/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/fabric/tls/ca.crt
+      - CORE_PEER_ID=peer0.stategov.land.com
+      - CORE_PEER_ADDRESS=peer0.stategov.land.com:7051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:7051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.stategov.land.com:7052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:7052
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.stategov.land.com:7051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.stategov.land.com:7051
+      - CORE_PEER_GOSSIP_USELEADERELECTION=true
+      - CORE_PEER_GOSSIP_ORGLEADER=false
+      - CORE_PEER_LOCALMSPID=StateGovMSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/fabric/msp
+      - CORE_LEDGER_STATE_STATEDATABASE=CouchDB
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_COUCHDBADDRESS=couchdb.stategov:5984
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_USERNAME=admin
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_PASSWORD=adminpw
+    working_dir: /root
+    command: peer node start
+    volumes:
+      - /var/run/docker.sock:/host/var/run/docker.sock
+      - ./network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/msp:/etc/hyperledger/fabric/msp
+      - ./network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls:/etc/hyperledger/fabric/tls
+      - peer0_stategov_data:/var/hyperledger/production
+    ports:
+      - "7051:7051"
+      - "7052:7052"
+    depends_on:
+      - couchdb.stategov
+    networks:
+      - landnet
+
+  peer0.operator.land.com:
+    image: hyperledger/fabric-peer:2.5
+    container_name: peer0.operator.land.com
+    environment:
+      - CORE_VM_ENDPOINT=unix:///host/var/run/docker.sock
+      - CORE_VM_DOCKER_HOSTCONFIG_NETWORKMODE=land_registry_network
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=true
+      - CORE_PEER_PROFILE_ENABLED=false
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/fabric/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/fabric/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/fabric/tls/ca.crt
+      - CORE_PEER_ID=peer0.operator.land.com
+      - CORE_PEER_ADDRESS=peer0.operator.land.com:9051
+      - CORE_PEER_LISTENADDRESS=0.0.0.0:9051
+      - CORE_PEER_CHAINCODEADDRESS=peer0.operator.land.com:9052
+      - CORE_PEER_CHAINCODELISTENADDRESS=0.0.0.0:9052
+      - CORE_PEER_GOSSIP_BOOTSTRAP=peer0.operator.land.com:9051
+      - CORE_PEER_GOSSIP_EXTERNALENDPOINT=peer0.operator.land.com:9051
+      - CORE_PEER_GOSSIP_USELEADERELECTION=true
+      - CORE_PEER_GOSSIP_ORGLEADER=false
+      - CORE_PEER_LOCALMSPID=LandOperatorMSP
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/fabric/msp
+      - CORE_LEDGER_STATE_STATEDATABASE=CouchDB
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_COUCHDBADDRESS=couchdb.operator:5984
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_USERNAME=admin
+      - CORE_LEDGER_STATE_COUCHDBCONFIG_PASSWORD=adminpw
+    working_dir: /root
+    command: peer node start
+    volumes:
+      - /var/run/docker.sock:/host/var/run/docker.sock
+      - ./network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/msp:/etc/hyperledger/fabric/msp
+      - ./network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls:/etc/hyperledger/fabric/tls
+      - peer0_operator_data:/var/hyperledger/production
+    ports:
+      - "9051:9051"
+      - "9052:9052"
+    depends_on:
+      - couchdb.operator
+    networks:
+      - landnet
+
+  # =========================================================================
+  # Fabric CLI Tools Container
+  # =========================================================================
+  fabric-cli:
+    image: hyperledger/fabric-tools:2.5
+    container_name: fabric-cli
+    tty: true
+    stdin_open: true
+    environment:
+      - GOPATH=/opt/gopath
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=true
+      - FABRIC_CFG_PATH=/etc/hyperledger/fabric
+    working_dir: /opt/gopath/src/github.com/hyperledger/fabric/peer
+    command: /bin/bash
+    volumes:
+      - /var/run/docker.sock:/host/var/run/docker.sock
+      - ./network:/opt/gopath/src/github.com/hyperledger/fabric/peer/network
+      - ./chaincode:/opt/gopath/src/github.com/hyperledger/fabric/peer/chaincode
+      - ./scripts:/opt/gopath/src/github.com/hyperledger/fabric/peer/scripts
+    depends_on:
+      - orderer.land.com
+      - peer0.stategov.land.com
+      - peer0.operator.land.com
+    networks:
+      - landnet
+
+  # =========================================================================
+  # Three Separate MariaDB Instances (Customer, State, Operator)
+  # =========================================================================
+  customer-mariadb:
+    image: mariadb:11
+    container_name: customer-mariadb
+    environment:
+      - MARIADB_ROOT_PASSWORD=rootpass
+      - MARIADB_DATABASE=customer_db
+      - MARIADB_USER=customer_user
+      - MARIADB_PASSWORD=customer_pass
+    ports:
+      - "3307:3306"
+    volumes:
+      - customer_mariadb_data:/var/lib/mysql
+      - ./backend/customer-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - landnet
+
+  state-mariadb:
+    image: mariadb:11
+    container_name: state-mariadb
+    environment:
+      - MARIADB_ROOT_PASSWORD=rootpass
+      - MARIADB_DATABASE=state_db
+      - MARIADB_USER=state_user
+      - MARIADB_PASSWORD=state_pass
+    ports:
+      - "3308:3306"
+    volumes:
+      - state_mariadb_data:/var/lib/mysql
+      - ./backend/state-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - landnet
+
+  operator-mariadb:
+    image: mariadb:11
+    container_name: operator-mariadb
+    environment:
+      - MARIADB_ROOT_PASSWORD=rootpass
+      - MARIADB_DATABASE=operator_db
+      - MARIADB_USER=operator_user
+      - MARIADB_PASSWORD=operator_pass
+    ports:
+      - "3309:3306"
+    volumes:
+      - operator_mariadb_data:/var/lib/mysql
+      - ./backend/operator-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - landnet
+
+  # =========================================================================
+  # KeyDB Cache Store
+  # =========================================================================
+  keydb:
+    image: eqalpha/keydb:latest
+    container_name: keydb
+    command: keydb-server --appendonly yes --server-threads 2
+    ports:
+      - "6379:6379"
+    volumes:
+      - keydb_data:/data
+    healthcheck:
+      test: ["CMD", "keydb-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - landnet
+
+  # =========================================================================
+  # Go Microservices (Customer, StateGov, LandOperator)
+  # =========================================================================
+  customer-service:
+    build:
+      context: ./backend/customer-service
+      dockerfile: Dockerfile
+    container_name: customer-service
+    environment:
+      - PORT=8081
+      - DB_DSN=customer_user:customer_pass@tcp(customer-mariadb:3306)/customer_db?parseTime=true
+      - KEYDB_ADDR=keydb:6379
+      - STATE_SERVICE_URL=http://state-service:8082
+      - JWT_SECRET=super-secret-customer-jwt-key-change-in-prod
+      - INTERNAL_API_KEY=internal-service-mesh-key
+      - FABRIC_ENABLED=true
+      - FABRIC_MSP_ID=StateGovMSP
+      - FABRIC_PEER_ENDPOINT=peer0.stategov.land.com:7051
+      - FABRIC_PEER_HOST_ALIAS=peer0.stategov.land.com
+      - FABRIC_TLS_CERT=/etc/fabric/crypto/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
+      - FABRIC_CERT_PATH=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/signcerts/User1@stategov.land.com-cert.pem
+      - FABRIC_KEY_DIR=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/keystore
+      - FABRIC_CHANNEL=landchannel
+      - FABRIC_CHAINCODE=landregistry
+    volumes:
+      - ./network/crypto-config:/etc/fabric/crypto:ro
+    ports:
+      - "8081:8081"
+    depends_on:
+      customer-mariadb:
+        condition: service_healthy
+      keydb:
+        condition: service_healthy
+    networks:
+      - landnet
+
+  state-service:
+    build:
+      context: ./backend/state-service
+      dockerfile: Dockerfile
+    container_name: state-service
+    environment:
+      - PORT=8082
+      - DB_DSN=state_user:state_pass@tcp(state-mariadb:3306)/state_db?parseTime=true
+      - KEYDB_ADDR=keydb:6379
+      - OPERATOR_SERVICE_URL=http://operator-service:8083
+      - CUSTOMER_SERVICE_URL=http://customer-service:8081
+      - JWT_SECRET=super-secret-state-jwt-key-change-in-prod
+      - INTERNAL_API_KEY=internal-service-mesh-key
+      - FABRIC_ENABLED=true
+      - FABRIC_MSP_ID=StateGovMSP
+      - FABRIC_PEER_ENDPOINT=peer0.stategov.land.com:7051
+      - FABRIC_PEER_HOST_ALIAS=peer0.stategov.land.com
+      - FABRIC_TLS_CERT=/etc/fabric/crypto/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
+      - FABRIC_CERT_PATH=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/signcerts/Admin@stategov.land.com-cert.pem
+      - FABRIC_KEY_DIR=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/keystore
+      - FABRIC_CHANNEL=landchannel
+      - FABRIC_CHAINCODE=landregistry
+    volumes:
+      - ./network/crypto-config:/etc/fabric/crypto:ro
+    ports:
+      - "8082:8082"
+    depends_on:
+      state-mariadb:
+        condition: service_healthy
+      keydb:
+        condition: service_healthy
+    networks:
+      - landnet
+
+  operator-service:
+    build:
+      context: ./backend/operator-service
+      dockerfile: Dockerfile
+    container_name: operator-service
+    environment:
+      - PORT=8083
+      - DB_DSN=operator_user:operator_pass@tcp(operator-mariadb:3306)/operator_db?parseTime=true
+      - KEYDB_ADDR=keydb:6379
+      - CUSTOMER_SERVICE_URL=http://customer-service:8081
+      - STATE_SERVICE_URL=http://state-service:8082
+      - JWT_SECRET=super-secret-operator-jwt-key-change-in-prod
+      - INTERNAL_API_KEY=internal-service-mesh-key
+      - FABRIC_ENABLED=true
+      - FABRIC_MSP_ID=LandOperatorMSP
+      - FABRIC_PEER_ENDPOINT=peer0.operator.land.com:9051
+      - FABRIC_PEER_HOST_ALIAS=peer0.operator.land.com
+      - FABRIC_TLS_CERT=/etc/fabric/crypto/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/ca.crt
+      - FABRIC_CERT_PATH=/etc/fabric/crypto/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/signcerts/Admin@operator.land.com-cert.pem
+      - FABRIC_KEY_DIR=/etc/fabric/crypto/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/keystore
+      - FABRIC_CHANNEL=landchannel
+      - FABRIC_CHAINCODE=landregistry
+    volumes:
+      - ./network/crypto-config:/etc/fabric/crypto:ro
+    ports:
+      - "8083:8083"
+    depends_on:
+      operator-mariadb:
+        condition: service_healthy
+      keydb:
+        condition: service_healthy
+    networks:
+      - landnet
+
+  # =========================================================================
+  # Frontend Portal (Customer, State Gov Admin, Land Operator Admin)
+  # =========================================================================
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: land-portal-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - customer-service
+      - state-service
+      - operator-service
+    networks:
+      - landnet

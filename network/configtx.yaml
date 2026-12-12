@@ -1,0 +1,147 @@
+Organizations:
+  - &OrdererOrg
+    Name: OrdererOrg
+    ID: OrdererMSP
+    MSPDir: crypto-config/ordererOrganizations/land.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('OrdererMSP.member')"
+      Writers:
+        Type: Signature
+        Rule: "OR('OrdererMSP.member')"
+      Admins:
+        Type: Signature
+        Rule: "OR('OrdererMSP.admin')"
+    OrdererEndpoints:
+      - orderer.land.com:7050
+
+  - &StateGov
+    Name: StateGovMSP
+    ID: StateGovMSP
+    MSPDir: crypto-config/peerOrganizations/stategov.land.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('StateGovMSP.admin', 'StateGovMSP.peer', 'StateGovMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('StateGovMSP.admin', 'StateGovMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('StateGovMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('StateGovMSP.peer')"
+    AnchorPeers:
+      - Host: peer0.stategov.land.com
+        Port: 7051
+
+  - &LandOperator
+    Name: LandOperatorMSP
+    ID: LandOperatorMSP
+    MSPDir: crypto-config/peerOrganizations/operator.land.com/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('LandOperatorMSP.admin', 'LandOperatorMSP.peer', 'LandOperatorMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('LandOperatorMSP.admin', 'LandOperatorMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('LandOperatorMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('LandOperatorMSP.peer')"
+    AnchorPeers:
+      - Host: peer0.operator.land.com
+        Port: 9051
+
+Capabilities:
+  Channel: &ChannelCapabilities
+    V2_0: true
+  Orderer: &OrdererCapabilities
+    V2_0: true
+  Application: &ApplicationCapabilities
+    V2_5: true
+
+Application: &ApplicationDefaults
+  Organizations:
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+    LifecycleEndorsement:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Endorsement"
+    Endorsement:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Endorsement"
+  Capabilities:
+    <<: *ApplicationCapabilities
+
+Orderer: &OrdererDefaults
+  OrdererType: etcdraft
+  Addresses:
+    - orderer.land.com:7050
+  EtcdRaft:
+    Consenters:
+      - Host: orderer.land.com
+        Port: 7050
+        ClientTLSCert: crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.crt
+        ServerTLSCert: crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.crt
+  BatchTimeout: 2s
+  BatchSize:
+    MaxMessageCount: 10
+    AbsoluteMaxBytes: 99 MB
+    PreferredMaxBytes: 512 KB
+  Organizations:
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+    BlockValidation:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+  Capabilities:
+    <<: *OrdererCapabilities
+
+Channel: &ChannelDefaults
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+  Capabilities:
+    <<: *ChannelCapabilities
+
+Profiles:
+  LandChannelGenesis:
+    <<: *ChannelDefaults
+    Orderer:
+      <<: *OrdererDefaults
+      Organizations:
+        - *OrdererOrg
+    Application:
+      <<: *ApplicationDefaults
+      Organizations:
+        - *StateGov
+        - *LandOperator

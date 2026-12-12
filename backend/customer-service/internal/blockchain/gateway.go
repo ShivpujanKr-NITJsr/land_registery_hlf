@@ -1,0 +1,150 @@
+package blockchain
+
+import (
+	"context"
+	"crypto/x509"
+	"fmt"
+	"os"
+	"path"
+	"time"
+
+	"github.com/hyperledger/fabric-gateway/pkg/client"
+	"github.com/hyperledger/fabric-gateway/pkg/identity"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
+)
+
+type GatewayClient interface {
+	Enabled() bool
+	Evaluate(ctx context.Context, contractFn string, args ...string) ([]byte, error)
+	Submit(ctx context.Context, contractFn string, args ...string) ([]byte, error)
+	ChaincodeEvents(ctx context.Context) (<-chan *client.ChaincodeEvent, error)
+	Close() error
+}
+
+type FabricGateway struct {
+	enabled   bool
+	conn      *grpc.ClientConn
+	gw        *client.Gateway
+	network   *client.Network
+	contract  *client.Contract
+	chaincode string
+}
+
+func NewFabricGateway(enabled bool, mspID, endpoint, hostAlias, tlsCertPath, certPath, keyDir, channelName, chaincodeName string) (*FabricGateway, error) {
+	if !enabled {
+		return &FabricGateway{enabled: false}, nil
+	}
+
+	tlsCertPEM, err := os.ReadFile(tlsCertPath)
+	if err != nil {
+		return nil, fmt.Errorf("read TLS cert %s: %w", tlsCertPath, err)
+	}
+	certPool := x509.NewCertPool()
+	if !certPool.AppendCertsFromPEM(tlsCertPEM) {
+		return nil, fmt.Errorf("failed to append TLS cert")
+	}
+	creds := credentials.NewClientTLSFromCert(certPool, hostAlias)
+	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(creds))
+	if err != nil {
+		return nil, fmt.Errorf("dial peer %s: %w", endpoint, err)
+	}
+
+	certPEM, err := os.ReadFile(certPath)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("read client cert %s: %w", certPath, err)
+	}
+	cert, err := identity.CertificateFromPEM(certPEM)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	id, err := identity.NewX509Identity(mspID, cert)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+
+	keyFiles, err := os.ReadDir(keyDir)
+	if err != nil || len(keyFiles) == 0 {
+		conn.Close()
+		return nil, fmt.Errorf("read private key dir %s: %w", keyDir, err)
+	}
+	keyPEM, err := os.ReadFile(path.Join(keyDir, keyFiles[0].Name()))
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	privKey, err := identity.PrivateKeyFromPEM(keyPEM)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	sign, err := identity.NewPrivateKeySign(privKey)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+
+	gw, err := client.Connect(
+		id,
+		client.WithSign(sign),
+		client.WithClientConnection(conn),
+		client.WithEvaluateTimeout(10*time.Second),
+		client.WithEndorseTimeout(20*time.Second),
+		client.WithSubmitTimeout(20*time.Second),
+		client.WithCommitStatusTimeout(60*time.Second),
+	)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("connect fabric gateway: %w", err)
+	}
+
+	network := gw.GetNetwork(channelName)
+	contract := network.GetContract(chaincodeName)
+
+	return &FabricGateway{
+		enabled:   true,
+		conn:      conn,
+		gw:        gw,
+		network:   network,
+		contract:  contract,
+		chaincode: chaincodeName,
+	}, nil
+}
+
+func (f *FabricGateway) Enabled() bool {
+	return f.enabled
+}
+
+func (f *FabricGateway) Evaluate(ctx context.Context, contractFn string, args ...string) ([]byte, error) {
+	if !f.enabled {
+		return nil, fmt.Errorf("fabric gateway is disabled")
+	}
+	return f.contract.EvaluateWithContext(ctx, contractFn, client.WithArguments(args...))
+}
+
+func (f *FabricGateway) Submit(ctx context.Context, contractFn string, args ...string) ([]byte, error) {
+	if !f.enabled {
+		return nil, fmt.Errorf("fabric gateway is disabled")
+	}
+	return f.contract.SubmitWithContext(ctx, contractFn, client.WithArguments(args...))
+}
+
+func (f *FabricGateway) ChaincodeEvents(ctx context.Context) (<-chan *client.ChaincodeEvent, error) {
+	if !f.enabled {
+		return nil, fmt.Errorf("fabric gateway is disabled")
+	}
+	return f.network.ChaincodeEvents(ctx, f.chaincode)
+}
+
+func (f *FabricGateway) Close() error {
+	if f.gw != nil {
+		f.gw.Close()
+	}
+	if f.conn != nil {
+		return f.conn.Close()
+	}
+	return nil
+}

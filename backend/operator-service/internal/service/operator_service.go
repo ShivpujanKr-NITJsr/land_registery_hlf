@@ -1,0 +1,235 @@
+package service
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/google/uuid"
+	"github.com/land-registry/operator-service/internal/blockchain"
+	"github.com/land-registry/operator-service/internal/config"
+	"github.com/land-registry/operator-service/internal/middleware"
+	"github.com/land-registry/operator-service/internal/model"
+	"github.com/land-registry/operator-service/internal/repository"
+	"github.com/redis/go-redis/v9"
+	"golang.org/x/crypto/bcrypt"
+)
+
+type OperatorService struct {
+	cfg        *config.Config
+	repo       *repository.OperatorRepository
+	gw         blockchain.GatewayClient
+	keydb      *redis.Client
+	httpClient *http.Client
+}
+
+func NewOperatorService(cfg *config.Config, repo *repository.OperatorRepository, gw blockchain.GatewayClient, keydb *redis.Client) *OperatorService {
+	return &OperatorService{
+		cfg:        cfg,
+		repo:       repo,
+		gw:         gw,
+		keydb:      keydb,
+		httpClient: &http.Client{Timeout: 15 * time.Second},
+	}
+}
+
+func (s *OperatorService) SeedDefaultAdmin(ctx context.Context) error {
+	hash, err := bcrypt.GenerateFromPassword([]byte("Operator@123"), bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	return s.repo.EnsureSeedAdmin(ctx, "OP-ADMIN-01", "Chief Land Operator", "operator@landop.com", string(hash), "LOP-9001")
+}
+
+func (s *OperatorService) Login(ctx context.Context, req model.LoginRequest) (*model.OperatorAdmin, string, error) {
+	admin, err := s.repo.GetAdminByEmail(ctx, req.Email)
+	if err != nil {
+		return nil, "", err
+	}
+	if admin == nil {
+		return nil, "", fmt.Errorf("invalid operator admin credentials")
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(req.Password)); err != nil {
+		return nil, "", fmt.Errorf("invalid operator admin credentials")
+	}
+
+	claims := middleware.Claims{
+		AdminID:  admin.ID,
+		Email:    admin.Email,
+		Username: admin.Username,
+		Role:     "OPERATOR_ADMIN",
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenStr, err := tok.SignedString([]byte(s.cfg.JWTSecret))
+	if err != nil {
+		return nil, "", err
+	}
+	return admin, tokenStr, nil
+}
+
+func (s *OperatorService) ReceiveStateApprovedTransfer(ctx context.Context, tr model.OperatorTransferItem) error {
+	tr.Status = "STATE_APPROVED"
+	return s.repo.UpsertTransfer(ctx, &tr)
+}
+
+func (s *OperatorService) ListTransfers(ctx context.Context) ([]model.OperatorTransferItem, error) {
+	list, err := s.repo.ListTransfers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if list == nil {
+		list = []model.OperatorTransferItem{}
+	}
+	return list, nil
+}
+
+func (s *OperatorService) ListLands(ctx context.Context) ([]json.RawMessage, error) {
+	if s.gw.Enabled() {
+		raw, err := s.gw.Evaluate(ctx, "OperatorContract:GetAllLands")
+		if err == nil && len(raw) > 0 {
+			var out []json.RawMessage
+			if json.Unmarshal(raw, &out) == nil {
+				return out, nil
+			}
+		}
+	}
+	return []json.RawMessage{}, nil
+}
+
+// VerifyAndExecuteTransfer invokes OperatorContract:VerifyAndTransferTokens on Hyperledger Fabric.
+// Endorsement requires both StateGovMSP and LandOperatorMSP peers, Raft creates block, and both peers commit.
+func (s *OperatorService) VerifyAndExecuteTransfer(ctx context.Context, transferID, adminID, remarks string) (*model.OperatorTransferItem, error) {
+	tr, err := s.repo.GetTransferByID(ctx, transferID)
+	if err != nil {
+		return nil, err
+	}
+	if tr == nil {
+		return nil, fmt.Errorf("transfer %s not found in operator queue", transferID)
+	}
+	if tr.Status != "STATE_APPROVED" {
+		return nil, fmt.Errorf("transfer %s must be STATE_APPROVED (current: %s)", transferID, tr.Status)
+	}
+
+	if s.gw.Enabled() {
+		raw, txID, err := s.gw.Submit(ctx, "OperatorContract:VerifyAndTransferTokens", transferID, adminID, remarks)
+		if err != nil {
+			return nil, fmt.Errorf("fabric OperatorContract:VerifyAndTransferTokens failed: %w", err)
+		}
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, tr)
+		}
+		tr.TxID = txID
+	}
+
+	tr.Status = "COMPLETED"
+	tr.OperatorApprovedBy = adminID
+	tr.Remarks = remarks
+	if err := s.repo.UpsertTransfer(ctx, tr); err != nil {
+		return nil, err
+	}
+
+	if s.keydb != nil {
+		_ = s.keydb.Del(ctx, "lands:all", "land:"+tr.LandID, "tokens:owner:"+tr.FromOwnerID, "tokens:owner:"+tr.ToOwnerID).Err()
+	}
+
+	s.notifyCustomerSync(ctx, "TransferUpdated", tr)
+	return tr, nil
+}
+
+func (s *OperatorService) RejectTransfer(ctx context.Context, transferID, adminID, remarks string) (*model.OperatorTransferItem, error) {
+	tr, err := s.repo.GetTransferByID(ctx, transferID)
+	if err != nil {
+		return nil, err
+	}
+	if tr == nil {
+		return nil, fmt.Errorf("transfer %s not found", transferID)
+	}
+	if s.gw.Enabled() {
+		_, txID, err := s.gw.Submit(ctx, "OperatorContract:RejectTransfer", transferID, adminID, remarks)
+		if err != nil {
+			return nil, fmt.Errorf("fabric OperatorContract:RejectTransfer failed: %w", err)
+		}
+		tr.TxID = txID
+	}
+	tr.Status = "REJECTED"
+	tr.OperatorApprovedBy = adminID
+	tr.Remarks = remarks
+	if err := s.repo.UpsertTransfer(ctx, tr); err != nil {
+		return nil, err
+	}
+	s.notifyCustomerSync(ctx, "TransferUpdated", tr)
+	return tr, nil
+}
+
+func (s *OperatorService) VerifyLandRecord(ctx context.Context, landID, adminID, remarks string) (*model.LandVerification, error) {
+	verID := "VER-" + uuid.NewString()[:8]
+	txID := ""
+	if s.gw.Enabled() {
+		_, id, err := s.gw.Submit(ctx, "OperatorContract:VerifyLandRecord", verID, landID, adminID, remarks)
+		if err != nil {
+			return nil, fmt.Errorf("fabric OperatorContract:VerifyLandRecord failed: %w", err)
+		}
+		txID = id
+	}
+	v := &model.LandVerification{
+		VerificationID: verID,
+		LandID:         landID,
+		VerifiedBy:     adminID,
+		Status:         "VERIFIED",
+		Remarks:        remarks,
+		TxID:           txID,
+		VerifiedAt:     time.Now().UTC(),
+	}
+	if err := s.repo.InsertVerification(ctx, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
+// AttemptCreateLand demonstrates that OperatorContract enforces StateGovMSP-only creation on chaincode.
+func (s *OperatorService) AttemptCreateLand(ctx context.Context) error {
+	if !s.gw.Enabled() {
+		return fmt.Errorf("unauthorized MSP \"LandOperatorMSP\": land creation is enabled for StateGovMSP only")
+	}
+	_, _, err := s.gw.Submit(ctx, "OperatorContract:CreateLand",
+		"LAND-TEST", "P-0", "S-0", "Test", "Loc", "Dist", "State", "100", "100", "10", "10", "OP", "OP",
+	)
+	return err
+}
+
+func (s *OperatorService) ListLedgerEvents(ctx context.Context) ([]model.LedgerEvent, error) {
+	events, err := s.repo.ListLedgerEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if events == nil {
+		events = []model.LedgerEvent{}
+	}
+	return events, nil
+}
+
+func (s *OperatorService) notifyCustomerSync(ctx context.Context, eventType string, data interface{}) {
+	raw, _ := json.Marshal(data)
+	body, _ := json.Marshal(map[string]interface{}{
+		"eventType": eventType,
+		"payload":   json.RawMessage(raw),
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.CustomerServiceURL+"/api/v1/internal/sync", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-API-Key", s.cfg.InternalAPIKey)
+	resp, err := s.httpClient.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
+}

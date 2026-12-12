@@ -1,0 +1,35 @@
+OrdererOrgs:
+  - Name: Orderer
+    Domain: land.com
+    EnableNodeOUs: true
+    Specs:
+      - Hostname: orderer
+        SANS:
+          - localhost
+          - 127.0.0.1
+          - orderer.land.com
+
+PeerOrgs:
+  - Name: StateGov
+    Domain: stategov.land.com
+    EnableNodeOUs: true
+    Template:
+      Count: 1
+      SANS:
+        - localhost
+        - 127.0.0.1
+        - peer0.stategov.land.com
+    Users:
+      Count: 2
+
+  - Name: LandOperator
+    Domain: operator.land.com
+    EnableNodeOUs: true
+    Template:
+      Count: 1
+      SANS:
+        - localhost
+        - 127.0.0.1
+        - peer0.operator.land.com
+    Users:
+      Count: 2

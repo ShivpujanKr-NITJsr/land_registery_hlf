@@ -1,0 +1,48 @@
+package config
+
+import "os"
+
+type Config struct {
+	Port            string
+	DBDSN           string
+	KeyDBAddr       string
+	StateServiceURL string
+	JWTSecret       string
+	InternalAPIKey  string
+	FabricEnabled   bool
+	FabricMSPID     string
+	FabricEndpoint  string
+	FabricHostAlias string
+	FabricTLSCert   string
+	FabricCertPath  string
+	FabricKeyDir    string
+	FabricChannel   string
+	FabricChaincode string
+}
+
+func Load() *Config {
+	return &Config{
+		Port:            getEnv("PORT", "8081"),
+		DBDSN:           getEnv("DB_DSN", "customer_user:customer_pass@tcp(localhost:3307)/customer_db?parseTime=true"),
+		KeyDBAddr:       getEnv("KEYDB_ADDR", "localhost:6379"),
+		StateServiceURL: getEnv("STATE_SERVICE_URL", "http://localhost:8082"),
+		JWTSecret:       getEnv("JWT_SECRET", "super-secret-customer-jwt-key-change-in-prod"),
+		InternalAPIKey:  getEnv("INTERNAL_API_KEY", "internal-service-mesh-key"),
+		FabricEnabled:   getEnv("FABRIC_ENABLED", "false") == "true",
+		FabricMSPID:     getEnv("FABRIC_MSP_ID", "StateGovMSP"),
+		FabricEndpoint:  getEnv("FABRIC_PEER_ENDPOINT", "localhost:7051"),
+		FabricHostAlias: getEnv("FABRIC_PEER_HOST_ALIAS", "peer0.stategov.land.com"),
+		FabricTLSCert:   getEnv("FABRIC_TLS_CERT", ""),
+		FabricCertPath:  getEnv("FABRIC_CERT_PATH", ""),
+		FabricKeyDir:    getEnv("FABRIC_KEY_DIR", ""),
+		FabricChannel:   getEnv("FABRIC_CHANNEL", "landchannel"),
+		FabricChaincode: getEnv("FABRIC_CHAINCODE", "landregistry"),
+	}
+}
+
+func getEnv(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
