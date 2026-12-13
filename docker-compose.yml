@@ -11,6 +11,7 @@ volumes:
   customer_mariadb_data:
   state_mariadb_data:
   operator_mariadb_data:
+  payment_mariadb_data:
   keydb_data:
 
 services:
@@ -262,6 +263,27 @@ services:
     networks:
       - landnet
 
+  payment-mariadb:
+    image: mariadb:11
+    container_name: payment-mariadb
+    environment:
+      - MARIADB_ROOT_PASSWORD=rootpass
+      - MARIADB_DATABASE=payment_db
+      - MARIADB_USER=payment_user
+      - MARIADB_PASSWORD=payment_pass
+    ports:
+      - "3310:3306"
+    volumes:
+      - payment_mariadb_data:/var/lib/mysql
+      - ./backend/payment-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - landnet
+
   # =========================================================================
   # KeyDB Cache Store
   # =========================================================================
@@ -290,10 +312,12 @@ services:
       dockerfile: Dockerfile
     container_name: customer-service
     environment:
+      - TZ=Asia/Kolkata
       - PORT=8081
       - DB_DSN=customer_user:customer_pass@tcp(customer-mariadb:3306)/customer_db?parseTime=true
       - KEYDB_ADDR=keydb:6379
       - STATE_SERVICE_URL=http://state-service:8082
+      - PAYMENT_SERVICE_URL=http://payment-service:8084
       - JWT_SECRET=super-secret-customer-jwt-key-change-in-prod
       - INTERNAL_API_KEY=internal-service-mesh-key
       - FABRIC_ENABLED=true
@@ -323,11 +347,13 @@ services:
       dockerfile: Dockerfile
     container_name: state-service
     environment:
+      - TZ=Asia/Kolkata
       - PORT=8082
       - DB_DSN=state_user:state_pass@tcp(state-mariadb:3306)/state_db?parseTime=true
       - KEYDB_ADDR=keydb:6379
       - OPERATOR_SERVICE_URL=http://operator-service:8083
       - CUSTOMER_SERVICE_URL=http://customer-service:8081
+      - PAYMENT_SERVICE_URL=http://payment-service:8084
       - JWT_SECRET=super-secret-state-jwt-key-change-in-prod
       - INTERNAL_API_KEY=internal-service-mesh-key
       - FABRIC_ENABLED=true
@@ -357,11 +383,13 @@ services:
       dockerfile: Dockerfile
     container_name: operator-service
     environment:
+      - TZ=Asia/Kolkata
       - PORT=8083
       - DB_DSN=operator_user:operator_pass@tcp(operator-mariadb:3306)/operator_db?parseTime=true
       - KEYDB_ADDR=keydb:6379
       - CUSTOMER_SERVICE_URL=http://customer-service:8081
       - STATE_SERVICE_URL=http://state-service:8082
+      - PAYMENT_SERVICE_URL=http://payment-service:8084
       - JWT_SECRET=super-secret-operator-jwt-key-change-in-prod
       - INTERNAL_API_KEY=internal-service-mesh-key
       - FABRIC_ENABLED=true
@@ -381,6 +409,25 @@ services:
       operator-mariadb:
         condition: service_healthy
       keydb:
+        condition: service_healthy
+    networks:
+      - landnet
+
+  payment-service:
+    build:
+      context: ./backend/payment-service
+      dockerfile: Dockerfile
+    container_name: payment-service
+    environment:
+      - TZ=Asia/Kolkata
+      - PORT=8084
+      - DB_DSN=payment_user:payment_pass@tcp(payment-mariadb:3306)/payment_db?parseTime=true
+      - INTERNAL_API_KEY=internal-service-mesh-key
+      - PAYMENT_PROVIDER=MOCK_GATEWAY
+    ports:
+      - "8084:8084"
+    depends_on:
+      payment-mariadb:
         condition: service_healthy
     networks:
       - landnet

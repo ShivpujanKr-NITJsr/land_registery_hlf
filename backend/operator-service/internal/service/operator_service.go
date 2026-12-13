@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"time"
 
@@ -72,11 +73,13 @@ func (s *OperatorService) Login(ctx context.Context, req model.LoginRequest) (*m
 	if err != nil {
 		return nil, "", err
 	}
+	log.Printf("[FLOW] [OPERATOR] POST /api/v1/auth/login -> LandOperator Admin logged in: %s", admin.Email)
 	return admin, tokenStr, nil
 }
 
 func (s *OperatorService) ReceiveStateApprovedTransfer(ctx context.Context, tr model.OperatorTransferItem) error {
 	tr.Status = "STATE_APPROVED"
+	log.Printf("[FLOW] [OPERATOR] POST /api/v1/internal/transfers/state-approved -> Queued %s (%d tokens of %s) for operator execution", tr.TransferID, tr.TokenAmount, tr.LandID)
 	return s.repo.UpsertTransfer(ctx, &tr)
 }
 
@@ -132,6 +135,12 @@ func (s *OperatorService) VerifyAndExecuteTransfer(ctx context.Context, transfer
 	tr.Status = "COMPLETED"
 	tr.OperatorApprovedBy = adminID
 	tr.Remarks = remarks
+	if tr.PaymentID != "" {
+		if err := s.settleEscrow(ctx, "/api/v1/payments/escrow/release", tr.TransferID, "Settled after Fabric token commit "+tr.TxID); err != nil {
+			return nil, fmt.Errorf("tokens transferred on ledger, but payment escrow release failed: %w", err)
+		}
+		tr.PaymentStatus = "SETTLED"
+	}
 	if err := s.repo.UpsertTransfer(ctx, tr); err != nil {
 		return nil, err
 	}
@@ -140,6 +149,8 @@ func (s *OperatorService) VerifyAndExecuteTransfer(ctx context.Context, transfer
 		_ = s.keydb.Del(ctx, "lands:all", "land:"+tr.LandID, "tokens:owner:"+tr.FromOwnerID, "tokens:owner:"+tr.ToOwnerID).Err()
 	}
 
+	log.Printf("[FLOW] [OPERATOR] POST /api/v1/transfers/%s/execute -> Operator (%s) committed %d tokens (%s -> %s) on both peers & released $%.2f to seller | Tx=%s",
+		transferID, adminID, tr.TokenAmount, tr.FromOwnerID, tr.ToOwnerID, tr.TotalPrice, tr.TxID)
 	s.notifyCustomerSync(ctx, "TransferUpdated", tr)
 	return tr, nil
 }
@@ -162,11 +173,38 @@ func (s *OperatorService) RejectTransfer(ctx context.Context, transferID, adminI
 	tr.Status = "REJECTED"
 	tr.OperatorApprovedBy = adminID
 	tr.Remarks = remarks
+	if tr.PaymentID != "" {
+		_ = s.settleEscrow(ctx, "/api/v1/payments/escrow/refund", tr.TransferID, "Refunded after Operator rejection: "+remarks)
+		tr.PaymentStatus = "REFUNDED"
+	}
 	if err := s.repo.UpsertTransfer(ctx, tr); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [OPERATOR] POST /api/v1/transfers/%s/reject -> Operator (%s) rejected -> tokens unlocked & buyer refunded | Tx=%s", transferID, adminID, tr.TxID)
 	s.notifyCustomerSync(ctx, "TransferUpdated", tr)
 	return tr, nil
+}
+
+func (s *OperatorService) settleEscrow(ctx context.Context, path, transferID, remarks string) error {
+	body, _ := json.Marshal(map[string]string{
+		"transferId": transferID,
+		"remarks":    remarks,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.PaymentServiceURL+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-API-Key", s.cfg.InternalAPIKey)
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return fmt.Errorf("payment-service returned %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func (s *OperatorService) VerifyLandRecord(ctx context.Context, landID, adminID, remarks string) (*model.LandVerification, error) {

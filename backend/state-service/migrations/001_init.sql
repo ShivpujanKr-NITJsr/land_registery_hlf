@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS state_transfer_reviews (
     total_price DOUBLE NOT NULL,
     request_type VARCHAR(16) NOT NULL,
     status VARCHAR(32) NOT NULL,
+    payment_id VARCHAR(64) DEFAULT '',
+    payment_status VARCHAR(32) DEFAULT 'NONE',
     reviewed_by VARCHAR(64) DEFAULT '',
     remarks TEXT,
     tx_id VARCHAR(128) DEFAULT '',

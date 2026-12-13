@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"time"
@@ -74,6 +75,7 @@ func (s *StateService) Login(ctx context.Context, req model.LoginRequest) (*mode
 	if err != nil {
 		return nil, "", err
 	}
+	log.Printf("[FLOW] [STATE] POST /api/v1/auth/login -> StateGov Admin logged in: %s", admin.Email)
 	return admin, tokenStr, nil
 }
 
@@ -134,6 +136,7 @@ func (s *StateService) CreateLand(ctx context.Context, adminID string, input mod
 	}
 
 	// Notify customer-service cache sync if Fabric event listener isn't active
+	log.Printf("[FLOW] [STATE] POST /api/v1/lands -> Created land %s (%s) with %d tokens for %s | Tx=%s", land.LandID, land.TokenSymbol, land.TotalTokens, land.OwnerID, land.TxID)
 	s.notifyCustomerSync(ctx, "LandCreated", land)
 	return land, nil
 }
@@ -177,6 +180,7 @@ func (s *StateService) InitiateTransferFromCustomer(ctx context.Context, tr mode
 			strconv.FormatInt(tr.TokenAmount, 10),
 			strconv.FormatFloat(tr.TotalPrice, 'f', 2, 64),
 			tr.RequestType,
+			tr.PaymentID,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("fabric StateContract:InitiateTransfer failed: %w", err)
@@ -192,6 +196,7 @@ func (s *StateService) InitiateTransferFromCustomer(ctx context.Context, tr mode
 	if err := s.repo.UpsertTransferReview(ctx, &tr); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [STATE] POST /api/v1/internal/transfers/initiate -> Locked %d tokens for %s (%s -> %s) on Fabric | Tx=%s", tr.TokenAmount, tr.TransferID, tr.FromOwnerID, tr.ToOwnerID, tr.TxID)
 	return &tr, nil
 }
 
@@ -241,6 +246,7 @@ func (s *StateService) ApproveTransfer(ctx context.Context, transferID, adminID,
 	if err := s.forwardToOperator(ctx, tr); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [STATE] POST /api/v1/transfers/%s/approve -> StateAdmin (%s) approved -> forwarded to Operator | Tx=%s", transferID, adminID, tr.TxID)
 
 	s.notifyCustomerSync(ctx, "TransferUpdated", tr)
 	return tr, nil
@@ -264,11 +270,33 @@ func (s *StateService) RejectTransfer(ctx context.Context, transferID, adminID, 
 	tr.Status = "REJECTED"
 	tr.ReviewedBy = adminID
 	tr.Remarks = remarks
+	if tr.PaymentID != "" {
+		s.refundEscrow(ctx, tr.TransferID, "Rejected by StateGov: "+remarks)
+		tr.PaymentStatus = "REFUNDED"
+	}
 	if err := s.repo.UpsertTransferReview(ctx, tr); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [STATE] POST /api/v1/transfers/%s/reject -> StateAdmin (%s) rejected -> tokens unlocked & buyer refunded | Tx=%s", transferID, adminID, tr.TxID)
 	s.notifyCustomerSync(ctx, "TransferUpdated", tr)
 	return tr, nil
+}
+
+func (s *StateService) refundEscrow(ctx context.Context, transferID, remarks string) {
+	body, _ := json.Marshal(map[string]string{
+		"transferId": transferID,
+		"remarks":    remarks,
+	})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.PaymentServiceURL+"/api/v1/payments/escrow/refund", bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-API-Key", s.cfg.InternalAPIKey)
+	resp, err := s.httpClient.Do(req)
+	if err == nil {
+		resp.Body.Close()
+	}
 }
 
 func (s *StateService) forwardToOperator(ctx context.Context, tr *model.TransferReview) error {

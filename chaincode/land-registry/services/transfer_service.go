@@ -27,7 +27,7 @@ func (s *TransferService) InitiateTransfer(
 	transferID, landID, fromOwnerID, toOwnerID, toOwnerName string,
 	tokenAmount int64,
 	totalPrice float64,
-	requestType string,
+	requestType, paymentID string,
 ) (*models.TransferRequest, error) {
 	if _, err := RequireAuthorizedOrg(ctx); err != nil {
 		return nil, err
@@ -114,20 +114,27 @@ func (s *TransferService) InitiateTransfer(
 		toOwnerName = toOwnerID
 	}
 
+	paymentStatus := "NONE"
+	if paymentID != "" {
+		paymentStatus = "HELD"
+	}
+
 	transfer := &models.TransferRequest{
-		DocType:     utils.DocTypeTransfer,
-		TransferID:  transferID,
-		LandID:      landID,
-		FromOwnerID: fromOwnerID,
-		ToOwnerID:   toOwnerID,
-		ToOwnerName: toOwnerName,
-		TokenAmount: tokenAmount,
-		TotalPrice:  totalPrice,
-		RequestType: requestType,
-		Status:      utils.TransferStatusInitiated,
-		TxID:        ctx.GetStub().GetTxID(),
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		DocType:       utils.DocTypeTransfer,
+		TransferID:    transferID,
+		LandID:        landID,
+		FromOwnerID:   fromOwnerID,
+		ToOwnerID:     toOwnerID,
+		ToOwnerName:   toOwnerName,
+		TokenAmount:   tokenAmount,
+		TotalPrice:    totalPrice,
+		RequestType:   requestType,
+		Status:        utils.TransferStatusInitiated,
+		PaymentID:     paymentID,
+		PaymentStatus: paymentStatus,
+		TxID:          ctx.GetStub().GetTxID(),
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}
 
 	transferBytes, err := json.Marshal(transfer)
@@ -333,6 +340,9 @@ func (s *TransferService) ExecuteTokenTransfer(
 
 	// Finalize TransferRequest
 	transfer.Status = utils.TransferStatusCompleted
+	if transfer.PaymentID != "" {
+		transfer.PaymentStatus = "SETTLED"
+	}
 	transfer.OperatorApprovedBy = operatorAdminID
 	transfer.TxID = ctx.GetStub().GetTxID()
 	transfer.UpdatedAt = now
@@ -428,6 +438,9 @@ func (s *TransferService) RejectTransfer(
 	}
 
 	transfer.Status = utils.TransferStatusRejected
+	if transfer.PaymentID != "" {
+		transfer.PaymentStatus = "REFUNDED"
+	}
 	transfer.RejectionReason = fmt.Sprintf("[%s:%s] %s", mspID, actorID, reason)
 	transfer.TxID = ctx.GetStub().GetTxID()
 	transfer.UpdatedAt = now

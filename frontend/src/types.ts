@@ -39,11 +39,37 @@ export interface TransferItem {
   totalPrice: number;
   requestType: string;
   status: string;
+  paymentId?: string;
+  paymentStatus?: string;
   stateApprovedBy?: string;
   operatorApprovedBy?: string;
   rejectionReason?: string;
   remarks?: string;
   txId?: string;
+}
+
+export interface Wallet {
+  ownerId: string;
+  ownerName: string;
+  currency: string;
+  availableBalance: number;
+  escrowBalance: number;
+  updatedAt: string;
+}
+
+export interface PaymentTx {
+  paymentId: string;
+  transferId: string;
+  fromOwnerId: string;
+  toOwnerId: string;
+  amount: number;
+  currency: string;
+  txType: string;
+  status: string;
+  providerName: string;
+  providerRef: string;
+  remarks: string;
+  createdAt: string;
 }
 
 export interface LedgerEvent {

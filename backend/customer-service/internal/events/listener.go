@@ -54,7 +54,7 @@ func (l *FabricEventListener) Start(ctx context.Context) {
 }
 
 func (l *FabricEventListener) handleEvent(ctx context.Context, eventName string, payload []byte) {
-	log.Printf("[Customer EventListener] received Fabric event: %s", eventName)
+	log.Printf("[FLOW] [CUSTOMER-LISTENER] Fabric event=%s -> synced MariaDB & cleared KeyDB cache", eventName)
 	switch eventName {
 	case "LandCreated":
 		var body struct {

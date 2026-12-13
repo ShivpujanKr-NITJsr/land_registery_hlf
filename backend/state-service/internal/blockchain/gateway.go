@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"fmt"
+	"log"
 	"os"
 	"path"
 	"time"
@@ -24,6 +25,8 @@ type GatewayClient interface {
 
 type FabricGateway struct {
 	enabled   bool
+	mspID     string
+	channel   string
 	conn      *grpc.ClientConn
 	gw        *client.Gateway
 	network   *client.Network
@@ -106,6 +109,8 @@ func NewFabricGateway(enabled bool, mspID, endpoint, hostAlias, tlsCertPath, cer
 
 	return &FabricGateway{
 		enabled:   true,
+		mspID:     mspID,
+		channel:   channelName,
 		conn:      conn,
 		gw:        gw,
 		network:   network,
@@ -127,15 +132,19 @@ func (f *FabricGateway) Submit(ctx context.Context, contractFn string, args ...s
 	if !f.enabled {
 		return nil, "", fmt.Errorf("fabric gateway is disabled")
 	}
+	log.Printf("[FLOW] [HLF] 1. Proposal Created -> Org=%s | Channel=%s | Chaincode=%s | Fn=%s", f.mspID, f.channel, f.chaincode, contractFn)
 	proposal, err := f.contract.NewProposal(contractFn, client.WithArguments(args...))
 	if err != nil {
 		return nil, "", err
 	}
+	log.Printf("[FLOW] [HLF] 2. Endorsing on Peers -> Sending %s proposal to StateGov & LandOperator peers (RWSet simulation)", contractFn)
 	tx, err := proposal.EndorseWithContext(ctx)
 	if err != nil {
+		log.Printf("[FLOW] [HLF] Endorsement FAILED for %s: %v", contractFn, err)
 		return nil, "", err
 	}
 	result := tx.Result()
+	log.Printf("[FLOW] [HLF] 3. Submitting to Raft Orderer -> Both peers endorsed %s (Tx=%s) -> ordering block", contractFn, tx.TransactionID())
 	commit, err := tx.SubmitWithContext(ctx)
 	if err != nil {
 		return nil, "", err
@@ -147,6 +156,7 @@ func (f *FabricGateway) Submit(ctx context.Context, contractFn string, args ...s
 	if !status.Successful {
 		return nil, "", fmt.Errorf("transaction %s failed commit with validation code %d", status.TransactionID, status.Code)
 	}
+	log.Printf("[FLOW] [HLF] 4. Committed on Both Peers -> Block #%d | CouchDB updated | Tx=%s | VALID", status.BlockNumber, status.TransactionID)
 	return result, status.TransactionID, nil
 }
 

@@ -12,6 +12,8 @@ type TransferRequest struct {
 	TotalPrice         float64 `json:"totalPrice"`
 	RequestType        string  `json:"requestType"`
 	Status             string  `json:"status"`
+	PaymentID          string  `json:"paymentId"`
+	PaymentStatus      string  `json:"paymentStatus"`
 	StateApprovedBy    string  `json:"stateApprovedBy"`
 	OperatorApprovedBy string  `json:"operatorApprovedBy"`
 	RejectionReason    string  `json:"rejectionReason"`

@@ -13,6 +13,8 @@ type OperatorRepository struct {
 }
 
 func NewOperatorRepository(db *sql.DB) *OperatorRepository {
+	_, _ = db.Exec(`ALTER TABLE operator_transfer_queue ADD COLUMN IF NOT EXISTS payment_id VARCHAR(64) DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE operator_transfer_queue ADD COLUMN IF NOT EXISTS payment_status VARCHAR(32) DEFAULT 'NONE'`)
 	return &OperatorRepository{db: db}
 }
 
@@ -54,14 +56,14 @@ func (r *OperatorRepository) UpsertTransfer(ctx context.Context, tr *model.Opera
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO operator_transfer_queue (
 			transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, state_approved_by,
+			token_amount, total_price, request_type, status, payment_id, payment_status, state_approved_by,
 			operator_approved_by, remarks, tx_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
-			status=VALUES(status), operator_approved_by=VALUES(operator_approved_by),
-			remarks=VALUES(remarks), tx_id=VALUES(tx_id)
+			status=VALUES(status), payment_id=VALUES(payment_id), payment_status=VALUES(payment_status),
+			operator_approved_by=VALUES(operator_approved_by), remarks=VALUES(remarks), tx_id=VALUES(tx_id)
 	`, tr.TransferID, tr.LandID, tr.FromOwnerID, tr.ToOwnerID, tr.ToOwnerName,
-		tr.TokenAmount, tr.TotalPrice, tr.RequestType, tr.Status, stateApproved,
+		tr.TokenAmount, tr.TotalPrice, tr.RequestType, tr.Status, tr.PaymentID, tr.PaymentStatus, stateApproved,
 		tr.OperatorApprovedBy, tr.Remarks, tr.TxID)
 	return err
 }
@@ -69,15 +71,16 @@ func (r *OperatorRepository) UpsertTransfer(ctx context.Context, tr *model.Opera
 func (r *OperatorRepository) GetTransferByID(ctx context.Context, transferID string) (*model.OperatorTransferItem, error) {
 	row := r.db.QueryRowContext(ctx, `
 		SELECT transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, COALESCE(state_approved_by, ''),
+			token_amount, total_price, request_type, status, COALESCE(payment_id, ''),
+			COALESCE(payment_status, 'NONE'), COALESCE(state_approved_by, ''),
 			COALESCE(operator_approved_by, ''), COALESCE(remarks, ''), COALESCE(tx_id, '')
 		FROM operator_transfer_queue WHERE transfer_id = ?
 	`, transferID)
 	var tr model.OperatorTransferItem
 	if err := row.Scan(
 		&tr.TransferID, &tr.LandID, &tr.FromOwnerID, &tr.ToOwnerID, &tr.ToOwnerName,
-		&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.StateApprovedBy,
-		&tr.OperatorApprovedBy, &tr.Remarks, &tr.TxID,
+		&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.PaymentID,
+		&tr.PaymentStatus, &tr.StateApprovedBy, &tr.OperatorApprovedBy, &tr.Remarks, &tr.TxID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -90,7 +93,8 @@ func (r *OperatorRepository) GetTransferByID(ctx context.Context, transferID str
 func (r *OperatorRepository) ListTransfers(ctx context.Context) ([]model.OperatorTransferItem, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, COALESCE(state_approved_by, ''),
+			token_amount, total_price, request_type, status, COALESCE(payment_id, ''),
+			COALESCE(payment_status, 'NONE'), COALESCE(state_approved_by, ''),
 			COALESCE(operator_approved_by, ''), COALESCE(remarks, ''), COALESCE(tx_id, '')
 		FROM operator_transfer_queue ORDER BY updated_at DESC
 	`)
@@ -104,8 +108,8 @@ func (r *OperatorRepository) ListTransfers(ctx context.Context) ([]model.Operato
 		var tr model.OperatorTransferItem
 		if err := rows.Scan(
 			&tr.TransferID, &tr.LandID, &tr.FromOwnerID, &tr.ToOwnerID, &tr.ToOwnerName,
-			&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.StateApprovedBy,
-			&tr.OperatorApprovedBy, &tr.Remarks, &tr.TxID,
+			&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.PaymentID,
+			&tr.PaymentStatus, &tr.StateApprovedBy, &tr.OperatorApprovedBy, &tr.Remarks, &tr.TxID,
 		); err != nil {
 			return nil, err
 		}

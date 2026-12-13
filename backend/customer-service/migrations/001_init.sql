@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS customer_transfers (
     total_price DOUBLE NOT NULL,
     request_type VARCHAR(16) NOT NULL,
     status VARCHAR(32) NOT NULL,
+    payment_id VARCHAR(64) DEFAULT '',
+    payment_status VARCHAR(32) DEFAULT 'NONE',
     state_approved_by VARCHAR(64) DEFAULT '',
     operator_approved_by VARCHAR(64) DEFAULT '',
     rejection_reason TEXT,

@@ -13,6 +13,8 @@ type CustomerRepository struct {
 }
 
 func NewCustomerRepository(db *sql.DB) *CustomerRepository {
+	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS payment_id VARCHAR(64) DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS payment_status VARCHAR(32) DEFAULT 'NONE'`)
 	return &CustomerRepository{db: db}
 }
 
@@ -176,23 +178,24 @@ func (r *CustomerRepository) UpsertTransfer(ctx context.Context, tr *model.Trans
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO customer_transfers (
 			transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, state_approved_by,
-			operator_approved_by, rejection_reason, tx_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			token_amount, total_price, request_type, status, payment_id, payment_status,
+			state_approved_by, operator_approved_by, rejection_reason, tx_id
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
-			status=VALUES(status), state_approved_by=VALUES(state_approved_by),
-			operator_approved_by=VALUES(operator_approved_by),
+			status=VALUES(status), payment_id=VALUES(payment_id), payment_status=VALUES(payment_status),
+			state_approved_by=VALUES(state_approved_by), operator_approved_by=VALUES(operator_approved_by),
 			rejection_reason=VALUES(rejection_reason), tx_id=VALUES(tx_id)
 	`, tr.TransferID, tr.LandID, tr.FromOwnerID, tr.ToOwnerID, tr.ToOwnerName,
-		tr.TokenAmount, tr.TotalPrice, tr.RequestType, tr.Status, tr.StateApprovedBy,
-		tr.OperatorApprovedBy, tr.RejectionReason, tr.TxID)
+		tr.TokenAmount, tr.TotalPrice, tr.RequestType, tr.Status, tr.PaymentID, tr.PaymentStatus,
+		tr.StateApprovedBy, tr.OperatorApprovedBy, tr.RejectionReason, tr.TxID)
 	return err
 }
 
 func (r *CustomerRepository) GetTransfersByCustomer(ctx context.Context, customerID string) ([]model.TransferRequest, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, state_approved_by,
+			token_amount, total_price, request_type, status, COALESCE(payment_id, ''),
+			COALESCE(payment_status, 'NONE'), state_approved_by,
 			operator_approved_by, COALESCE(rejection_reason, ''), tx_id
 		FROM customer_transfers
 		WHERE from_owner_id = ? OR to_owner_id = ?
@@ -208,8 +211,8 @@ func (r *CustomerRepository) GetTransfersByCustomer(ctx context.Context, custome
 		var tr model.TransferRequest
 		if err := rows.Scan(
 			&tr.TransferID, &tr.LandID, &tr.FromOwnerID, &tr.ToOwnerID, &tr.ToOwnerName,
-			&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.StateApprovedBy,
-			&tr.OperatorApprovedBy, &tr.RejectionReason, &tr.TxID,
+			&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.PaymentID,
+			&tr.PaymentStatus, &tr.StateApprovedBy, &tr.OperatorApprovedBy, &tr.RejectionReason, &tr.TxID,
 		); err != nil {
 			return nil, err
 		}

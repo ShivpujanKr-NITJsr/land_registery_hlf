@@ -27,6 +27,12 @@ export const customerApi = {
     request<any>('/api/customer/transfers/initiate', { method: 'POST', body: JSON.stringify(body) }, token),
   listForSale: (token: string, landId: string, body: { tokenAmount: number; pricePerToken: number }) =>
     request<any>(`/api/customer/lands/${landId}/sell`, { method: 'POST', body: JSON.stringify(body) }, token),
+  getWallet: (token: string) => request<any>('/api/customer/wallet', {}, token),
+  getWalletTransactions: (token: string) => request<any[]>('/api/customer/wallet/transactions', {}, token),
+  depositWallet: (token: string, body: { amount: number; remarks?: string }) =>
+    request<any>('/api/customer/wallet/deposit', { method: 'POST', body: JSON.stringify(body) }, token),
+  withdrawWallet: (token: string, body: { amount: number; remarks?: string }) =>
+    request<any>('/api/customer/wallet/withdraw', { method: 'POST', body: JSON.stringify(body) }, token),
 };
 
 export const stateApi = {

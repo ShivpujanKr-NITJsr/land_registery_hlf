@@ -1,1 +1,15 @@
-/frontend/node_modules
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Frontend dependencies and generated build output
+node_modules/
+/frontend/dist/
+
+# Generated Hyperledger Fabric private credentials
+/network/crypto-config/
+
+# Logs and local runtime output
+*.log
+/logs/

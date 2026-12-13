@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"time"
 
@@ -64,11 +65,13 @@ func (s *CustomerService) Register(ctx context.Context, req model.RegisterReques
 	if err := s.repo.CreateCustomer(ctx, customer); err != nil {
 		return nil, "", err
 	}
+	log.Printf("[FLOW] [CUSTOMER] POST /api/v1/auth/register -> Registered customer %s (%s)", customer.FullName, customer.ID)
 
 	token, err := s.generateJWT(customer)
 	if err != nil {
 		return nil, "", err
 	}
+	log.Printf("[FLOW] [CUSTOMER] POST /api/v1/auth/login -> Customer logged in: %s (%s)", customer.FullName, customer.ID)
 	return customer, token, nil
 }
 
@@ -87,6 +90,7 @@ func (s *CustomerService) Login(ctx context.Context, req model.LoginRequest) (*m
 	if err != nil {
 		return nil, "", err
 	}
+	log.Printf("[FLOW] [CUSTOMER] POST /api/v1/auth/login -> Customer logged in: %s (%s)", customer.FullName, customer.ID)
 	return customer, token, nil
 }
 
@@ -223,26 +227,39 @@ func (s *CustomerService) InitiateTransfer(ctx context.Context, customerID, cust
 	}
 
 	transfer := &model.TransferRequest{
-		TransferID:  "TRF-" + uuid.NewString()[:8],
-		LandID:      input.LandID,
-		FromOwnerID: fromOwnerID,
-		ToOwnerID:   toOwnerID,
-		ToOwnerName: toOwnerName,
-		TokenAmount: input.TokenAmount,
-		TotalPrice:  float64(input.TokenAmount) * land.PricePerToken,
-		RequestType: input.RequestType,
-		Status:      "INITIATED",
+		TransferID:    "TRF-" + uuid.NewString()[:8],
+		LandID:        input.LandID,
+		FromOwnerID:   fromOwnerID,
+		ToOwnerID:     toOwnerID,
+		ToOwnerName:   toOwnerName,
+		TokenAmount:   input.TokenAmount,
+		TotalPrice:    float64(input.TokenAmount) * land.PricePerToken,
+		RequestType:   input.RequestType,
+		Status:        "INITIATED",
+		PaymentStatus: "HELD",
 	}
 
-	// 1. Persist in Customer MariaDB
+	// 1. Hold buyer funds in payment-service escrow before submitting to blockchain
+	paymentID, err := s.holdEscrow(ctx, transfer.TransferID, toOwnerID, fromOwnerID, transfer.TotalPrice, fmt.Sprintf("Land %s (%d tokens)", input.LandID, input.TokenAmount))
+	if err != nil {
+		log.Printf("[FLOW] [CUSTOMER] POST /api/v1/transfers/initiate -> FAILED escrow hold for %s: %v", customerName, err)
+		return nil, err
+	}
+	transfer.PaymentID = paymentID
+	log.Printf("[FLOW] [CUSTOMER] POST /api/v1/transfers/initiate -> %s (%s) initiated %s %d tokens of %s ($%.2f) | Escrow %s held -> forwarding to StateGov",
+		customerName, customerID, input.RequestType, input.TokenAmount, input.LandID, transfer.TotalPrice, paymentID)
+
+	// 2. Persist in Customer MariaDB
 	if err := s.repo.UpsertTransfer(ctx, transfer); err != nil {
+		s.refundEscrow(ctx, transfer.TransferID, "customer-mariadb persistence failed")
 		return nil, err
 	}
 
-	// 2. Forward to State Government Go Backend
+	// 3. Forward to State Government Go Backend
 	payloadBytes, _ := json.Marshal(transfer)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.StateServiceURL+"/api/v1/internal/transfers/initiate", bytes.NewReader(payloadBytes))
 	if err != nil {
+		s.refundEscrow(ctx, transfer.TransferID, "failed creating state-service request")
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -250,12 +267,14 @@ func (s *CustomerService) InitiateTransfer(ctx context.Context, customerID, cust
 
 	resp, err := s.httpClient.Do(req)
 	if err != nil {
+		s.refundEscrow(ctx, transfer.TransferID, "state-service unreachable")
 		return nil, fmt.Errorf("failed to forward request to state-service: %w", err)
 	}
 	defer resp.Body.Close()
 
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 400 {
+		s.refundEscrow(ctx, transfer.TransferID, "state-service rejected transfer")
 		return nil, fmt.Errorf("state-service rejected transfer: %s", string(body))
 	}
 
@@ -271,6 +290,92 @@ func (s *CustomerService) InitiateTransfer(ctx context.Context, customerID, cust
 
 	_ = s.keydb.Delete(ctx, "lands:all", "land:"+input.LandID, "tokens:owner:"+fromOwnerID, "tokens:owner:"+toOwnerID)
 	return transfer, nil
+}
+
+func (s *CustomerService) callPaymentAPI(ctx context.Context, method, path string, body interface{}) (json.RawMessage, error) {
+	var reader io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		reader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, s.cfg.PaymentServiceURL+path, reader)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Internal-API-Key", s.cfg.InternalAPIKey)
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("payment-service unreachable: %w", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+
+	var apiResp struct {
+		Success bool            `json:"success"`
+		Data    json.RawMessage `json:"data"`
+		Error   string          `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &apiResp); err != nil {
+		return nil, fmt.Errorf("invalid payment-service response: %s", string(raw))
+	}
+	if resp.StatusCode >= 400 || !apiResp.Success {
+		return nil, fmt.Errorf("%s", apiResp.Error)
+	}
+	return apiResp.Data, nil
+}
+
+func (s *CustomerService) holdEscrow(ctx context.Context, transferID, buyerID, sellerID string, amount float64, desc string) (string, error) {
+	data, err := s.callPaymentAPI(ctx, http.MethodPost, "/api/v1/payments/escrow/hold", map[string]interface{}{
+		"transferId":  transferID,
+		"buyerId":     buyerID,
+		"sellerId":    sellerID,
+		"amount":      amount,
+		"description": desc,
+	})
+	if err != nil {
+		return "", err
+	}
+	var pt struct {
+		PaymentID string `json:"paymentId"`
+	}
+	_ = json.Unmarshal(data, &pt)
+	return pt.PaymentID, nil
+}
+
+func (s *CustomerService) refundEscrow(ctx context.Context, transferID, remarks string) {
+	_, _ = s.callPaymentAPI(ctx, http.MethodPost, "/api/v1/payments/escrow/refund", map[string]interface{}{
+		"transferId": transferID,
+		"remarks":    remarks,
+	})
+}
+
+func (s *CustomerService) GetWallet(ctx context.Context, ownerID string) (json.RawMessage, error) {
+	return s.callPaymentAPI(ctx, http.MethodGet, "/api/v1/wallets/"+ownerID, nil)
+}
+
+func (s *CustomerService) GetWalletTransactions(ctx context.Context, ownerID string) (json.RawMessage, error) {
+	return s.callPaymentAPI(ctx, http.MethodGet, "/api/v1/wallets/"+ownerID+"/transactions", nil)
+}
+
+func (s *CustomerService) DepositWallet(ctx context.Context, ownerID, ownerName string, amount float64, remarks string) (json.RawMessage, error) {
+	log.Printf("[FLOW] [CUSTOMER] POST /api/v1/wallet/deposit -> %s (%s) depositing $%.2f", ownerName, ownerID, amount)
+	return s.callPaymentAPI(ctx, http.MethodPost, "/api/v1/wallets/deposit", map[string]interface{}{
+		"ownerId":   ownerID,
+		"ownerName": ownerName,
+		"amount":    amount,
+		"remarks":   remarks,
+	})
+}
+
+func (s *CustomerService) WithdrawWallet(ctx context.Context, ownerID string, amount float64, remarks string) (json.RawMessage, error) {
+	log.Printf("[FLOW] [CUSTOMER] POST /api/v1/wallet/withdraw -> %s withdrawing $%.2f to bank", ownerID, amount)
+	return s.callPaymentAPI(ctx, http.MethodPost, "/api/v1/wallets/withdraw", map[string]interface{}{
+		"ownerId": ownerID,
+		"amount":  amount,
+		"remarks": remarks,
+	})
 }
 
 func (s *CustomerService) ListLandForSale(ctx context.Context, customerID, landID string, input model.ListLandInput) error {

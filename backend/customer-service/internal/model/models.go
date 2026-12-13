@@ -54,6 +54,8 @@ type TransferRequest struct {
 	TotalPrice         float64 `json:"totalPrice"`
 	RequestType        string  `json:"requestType"`
 	Status             string  `json:"status"`
+	PaymentID          string  `json:"paymentId"`
+	PaymentStatus      string  `json:"paymentStatus"`
 	StateApprovedBy    string  `json:"stateApprovedBy"`
 	OperatorApprovedBy string  `json:"operatorApprovedBy"`
 	RejectionReason    string  `json:"rejectionReason"`
@@ -84,4 +86,9 @@ type InitiateTransferInput struct {
 type ListLandInput struct {
 	TokenAmount   int64   `json:"tokenAmount" binding:"required,gt=0"`
 	PricePerToken float64 `json:"pricePerToken" binding:"required,gt=0"`
+}
+
+type WalletAmountInput struct {
+	Amount  float64 `json:"amount" binding:"required,gt=0"`
+	Remarks string  `json:"remarks"`
 }

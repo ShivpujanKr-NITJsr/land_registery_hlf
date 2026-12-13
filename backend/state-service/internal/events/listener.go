@@ -52,7 +52,7 @@ func (l *StateEventListener) Start(ctx context.Context) {
 }
 
 func (l *StateEventListener) handleEvent(ctx context.Context, eventName, txID string, payload []byte) {
-	log.Printf("[State EventListener] received Fabric event: %s (tx=%s)", eventName, txID)
+	log.Printf("[FLOW] [STATE-LISTENER] Fabric event=%s committed (tx=%s)", eventName, txID)
 	switch eventName {
 	case "TokenTransferred":
 		var body struct {

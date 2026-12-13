@@ -8,8 +8,9 @@ import (
 )
 
 func SetupRouter(cfg *config.Config, h *handler.CustomerHandler) *gin.Engine {
-	r := gin.Default()
-	r.Use(middleware.CORSMiddleware())
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery(), middleware.CORSMiddleware())
 
 	r.GET("/health", h.Health)
 
@@ -32,6 +33,10 @@ func SetupRouter(cfg *config.Config, h *handler.CustomerHandler) *gin.Engine {
 			protected.POST("/lands/:id/sell", h.ListLandForSale)
 			protected.POST("/transfers/initiate", h.InitiateTransfer)
 			protected.GET("/transfers/my", h.GetMyTransfers)
+			protected.GET("/wallet", h.GetWallet)
+			protected.GET("/wallet/transactions", h.GetWalletTransactions)
+			protected.POST("/wallet/deposit", h.DepositWallet)
+			protected.POST("/wallet/withdraw", h.WithdrawWallet)
 		}
 
 		internal := v1.Group("/internal")

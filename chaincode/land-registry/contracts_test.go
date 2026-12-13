@@ -154,10 +154,11 @@ func TestStateAndOperatorContractsLifecycle(t *testing.T) {
 
 	// 3. Initiate transfer of 40 tokens from Alice to Bob
 	tr, err := stateContract.InitiateTransfer(
-		stateCtx, "TRF-001", "LAND-001", "CUST-ALICE", "CUST-BOB", "Bob", 40, 100000, utils.TransferTypeBuy,
+		stateCtx, "TRF-001", "LAND-001", "CUST-ALICE", "CUST-BOB", "Bob", 40, 100000, utils.TransferTypeBuy, "PAY-001",
 	)
 	require.NoError(t, err)
 	require.Equal(t, utils.TransferStatusInitiated, tr.Status)
+	require.Equal(t, "HELD", tr.PaymentStatus)
 
 	// Alice's balance should have 60 active and 40 locked
 	aliceTokens, err = stateContract.GetTokensByOwner(stateCtx, "CUST-ALICE")
@@ -187,6 +188,7 @@ func TestStateAndOperatorContractsLifecycle(t *testing.T) {
 	tr, err = operatorContract.VerifyAndTransferTokens(operatorCtx, "TRF-001", "OP-ADMIN-1", "Survey & stamp verified")
 	require.NoError(t, err)
 	require.Equal(t, utils.TransferStatusCompleted, tr.Status)
+	require.Equal(t, "SETTLED", tr.PaymentStatus)
 	require.NotNil(t, stub.events[utils.EventTokenTransferred])
 
 	// Verify final token balances
@@ -214,13 +216,14 @@ func TestRejectTransferUnlocksTokens(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = stateContract.InitiateTransfer(
-		stateCtx, "TRF-002", "LAND-002", "CUST-ALICE", "CUST-BOB", "Bob", 25, 37500, utils.TransferTypeBuy,
+		stateCtx, "TRF-002", "LAND-002", "CUST-ALICE", "CUST-BOB", "Bob", 25, 37500, utils.TransferTypeBuy, "PAY-002",
 	)
 	require.NoError(t, err)
 
 	tr, err := stateContract.RejectTransfer(stateCtx, "TRF-002", "STATE-ADMIN-1", "Missing tax clearance")
 	require.NoError(t, err)
 	require.Equal(t, utils.TransferStatusRejected, tr.Status)
+	require.Equal(t, "REFUNDED", tr.PaymentStatus)
 
 	aliceTokens, err := stateContract.GetTokensByOwner(stateCtx, "CUST-ALICE")
 	require.NoError(t, err)

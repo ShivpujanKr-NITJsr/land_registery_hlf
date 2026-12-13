@@ -45,7 +45,7 @@ func (l *OperatorEventListener) Start(ctx context.Context) {
 
 			log.Println("[Operator EventListener] subscribed to Fabric chaincode events")
 			for ev := range ch {
-				log.Printf("[Operator EventListener] block=%d event=%s tx=%s", ev.BlockNumber, ev.EventName, ev.TransactionID)
+				log.Printf("[FLOW] [FABRIC] BLOCK #%d COMMITTED | Event=%s | Tx=%s", ev.BlockNumber, ev.EventName, ev.TransactionID)
 				_ = l.repo.InsertLedgerEvent(ctx, ev.EventName, ev.TransactionID, ev.BlockNumber, string(ev.Payload))
 
 				if ev.EventName == "TokenTransferred" {

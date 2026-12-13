@@ -61,9 +61,11 @@ type TransferReview struct {
 	ToOwnerName string  `json:"toOwnerName"`
 	TokenAmount int64   `json:"tokenAmount"`
 	TotalPrice  float64 `json:"totalPrice"`
-	RequestType string  `json:"requestType"`
-	Status      string  `json:"status"`
-	ReviewedBy  string  `json:"reviewedBy"`
+	RequestType   string  `json:"requestType"`
+	Status        string  `json:"status"`
+	PaymentID     string  `json:"paymentId"`
+	PaymentStatus string  `json:"paymentStatus"`
+	ReviewedBy    string  `json:"reviewedBy"`
 	Remarks     string  `json:"remarks"`
 	TxID        string  `json:"txId"`
 }

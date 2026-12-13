@@ -77,10 +77,10 @@ func (c *OperatorContract) InitiateTransfer(
 	transferID, landID, fromOwnerID, toOwnerID, toOwnerName string,
 	tokenAmount int64,
 	totalPrice float64,
-	requestType string,
+	requestType, paymentID string,
 ) (*models.TransferRequest, error) {
 	c.ensureServices()
-	return c.transferSvc.InitiateTransfer(ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName, tokenAmount, totalPrice, requestType)
+	return c.transferSvc.InitiateTransfer(ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName, tokenAmount, totalPrice, requestType, paymentID)
 }
 
 // VerifyAndTransferTokens performs final LandOperator verification and commits the token transfer between people.

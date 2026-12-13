@@ -118,6 +118,57 @@ func (h *CustomerHandler) GetMyTransfers(c *gin.Context) {
 	response.OK(c, list, "transfers fetched")
 }
 
+func (h *CustomerHandler) GetWallet(c *gin.Context) {
+	userID := c.GetString("userId")
+	data, err := h.svc.GetWallet(c.Request.Context(), userID)
+	if err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, data, "wallet fetched")
+}
+
+func (h *CustomerHandler) GetWalletTransactions(c *gin.Context) {
+	userID := c.GetString("userId")
+	data, err := h.svc.GetWalletTransactions(c.Request.Context(), userID)
+	if err != nil {
+		response.InternalError(c, err.Error())
+		return
+	}
+	response.OK(c, data, "wallet transactions fetched")
+}
+
+func (h *CustomerHandler) DepositWallet(c *gin.Context) {
+	var input model.WalletAmountInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	userID := c.GetString("userId")
+	userName := c.GetString("name")
+	data, err := h.svc.DepositWallet(c.Request.Context(), userID, userName, input.Amount, input.Remarks)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.OK(c, data, "mock funds deposited")
+}
+
+func (h *CustomerHandler) WithdrawWallet(c *gin.Context) {
+	var input model.WalletAmountInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	userID := c.GetString("userId")
+	data, err := h.svc.WithdrawWallet(c.Request.Context(), userID, input.Amount, input.Remarks)
+	if err != nil {
+		response.BadRequest(c, err.Error())
+		return
+	}
+	response.OK(c, data, "funds withdrawn to mock bank")
+}
+
 func (h *CustomerHandler) SyncEvent(c *gin.Context) {
 	var req struct {
 		EventType string          `json:"eventType" binding:"required"`

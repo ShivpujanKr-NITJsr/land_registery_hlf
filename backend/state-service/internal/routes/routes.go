@@ -8,8 +8,9 @@ import (
 )
 
 func SetupRouter(cfg *config.Config, h *handler.StateHandler) *gin.Engine {
-	r := gin.Default()
-	r.Use(middleware.CORSMiddleware())
+	gin.SetMode(gin.ReleaseMode)
+	r := gin.New()
+	r.Use(gin.Recovery(), middleware.CORSMiddleware())
 
 	r.GET("/health", h.Health)
 

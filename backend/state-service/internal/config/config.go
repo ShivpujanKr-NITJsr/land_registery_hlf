@@ -8,6 +8,7 @@ type Config struct {
 	KeyDBAddr          string
 	OperatorServiceURL string
 	CustomerServiceURL string
+	PaymentServiceURL  string
 	JWTSecret          string
 	InternalAPIKey     string
 	FabricEnabled      bool
@@ -28,6 +29,7 @@ func Load() *Config {
 		KeyDBAddr:          getEnv("KEYDB_ADDR", "localhost:6379"),
 		OperatorServiceURL: getEnv("OPERATOR_SERVICE_URL", "http://localhost:8083"),
 		CustomerServiceURL: getEnv("CUSTOMER_SERVICE_URL", "http://localhost:8081"),
+		PaymentServiceURL:  getEnv("PAYMENT_SERVICE_URL", "http://localhost:8084"),
 		JWTSecret:          getEnv("JWT_SECRET", "super-secret-state-jwt-key-change-in-prod"),
 		InternalAPIKey:     getEnv("INTERNAL_API_KEY", "internal-service-mesh-key"),
 		FabricEnabled:      getEnv("FABRIC_ENABLED", "false") == "true",

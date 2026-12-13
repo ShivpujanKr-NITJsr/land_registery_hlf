@@ -26,7 +26,7 @@ docker run --rm \
 
 echo "=== [4/6] Starting Fabric Orderer, Peers, CouchDBs, MariaDBs, and KeyDB ==="
 cd "${ROOT_DIR}"
-docker compose up -d orderer.land.com couchdb.stategov couchdb.operator peer0.stategov.land.com peer0.operator.land.com fabric-cli customer-mariadb state-mariadb operator-mariadb keydb
+docker compose up -d orderer.land.com couchdb.stategov couchdb.operator peer0.stategov.land.com peer0.operator.land.com fabric-cli customer-mariadb state-mariadb operator-mariadb payment-mariadb keydb
 
 echo "Waiting 8 seconds for Orderer and Peers to initialize..."
 sleep 8
@@ -60,6 +60,6 @@ echo "=== [6/6] Deploying land-registry chaincode to both org peers ==="
 docker exec fabric-cli bash /opt/gopath/src/github.com/hyperledger/fabric/peer/scripts/deploy-chaincode.sh
 
 echo "=== Starting Go backends and Frontend ==="
-docker compose up -d --build customer-service state-service operator-service frontend
+docker compose up -d --build payment-service customer-service state-service operator-service frontend
 
 echo "Bootstrap complete! Frontend: http://localhost:3000"

@@ -6,7 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o /customer-service ./cmd/server
 
 FROM alpine:3.20
-RUN apk --no-cache add ca-certificates
+RUN apk --no-cache add ca-certificates || true
 WORKDIR /root/
 COPY --from=builder /customer-service .
 EXPOSE 8081

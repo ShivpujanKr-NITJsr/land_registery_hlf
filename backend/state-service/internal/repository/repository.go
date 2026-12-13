@@ -13,6 +13,8 @@ type StateRepository struct {
 }
 
 func NewStateRepository(db *sql.DB) *StateRepository {
+	_, _ = db.Exec(`ALTER TABLE state_transfer_reviews ADD COLUMN IF NOT EXISTS payment_id VARCHAR(64) DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE state_transfer_reviews ADD COLUMN IF NOT EXISTS payment_status VARCHAR(32) DEFAULT 'NONE'`)
 	return &StateRepository{db: db}
 }
 
@@ -93,25 +95,28 @@ func (r *StateRepository) UpsertTransferReview(ctx context.Context, tr *model.Tr
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO state_transfer_reviews (
 			transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, reviewed_by, remarks, tx_id
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			token_amount, total_price, request_type, status, payment_id, payment_status, reviewed_by, remarks, tx_id
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
-			status=VALUES(status), reviewed_by=VALUES(reviewed_by), remarks=VALUES(remarks), tx_id=VALUES(tx_id)
+			status=VALUES(status), payment_id=VALUES(payment_id), payment_status=VALUES(payment_status),
+			reviewed_by=VALUES(reviewed_by), remarks=VALUES(remarks), tx_id=VALUES(tx_id)
 	`, tr.TransferID, tr.LandID, tr.FromOwnerID, tr.ToOwnerID, tr.ToOwnerName,
-		tr.TokenAmount, tr.TotalPrice, tr.RequestType, tr.Status, tr.ReviewedBy, tr.Remarks, tr.TxID)
+		tr.TokenAmount, tr.TotalPrice, tr.RequestType, tr.Status, tr.PaymentID, tr.PaymentStatus, tr.ReviewedBy, tr.Remarks, tr.TxID)
 	return err
 }
 
 func (r *StateRepository) GetTransferByID(ctx context.Context, transferID string) (*model.TransferReview, error) {
 	row := r.db.QueryRowContext(ctx, `
 		SELECT transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, COALESCE(reviewed_by, ''), COALESCE(remarks, ''), COALESCE(tx_id, '')
+			token_amount, total_price, request_type, status, COALESCE(payment_id, ''),
+			COALESCE(payment_status, 'NONE'), COALESCE(reviewed_by, ''), COALESCE(remarks, ''), COALESCE(tx_id, '')
 		FROM state_transfer_reviews WHERE transfer_id = ?
 	`, transferID)
 	var tr model.TransferReview
 	if err := row.Scan(
 		&tr.TransferID, &tr.LandID, &tr.FromOwnerID, &tr.ToOwnerID, &tr.ToOwnerName,
-		&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.ReviewedBy, &tr.Remarks, &tr.TxID,
+		&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.PaymentID,
+		&tr.PaymentStatus, &tr.ReviewedBy, &tr.Remarks, &tr.TxID,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -124,7 +129,8 @@ func (r *StateRepository) GetTransferByID(ctx context.Context, transferID string
 func (r *StateRepository) ListTransfers(ctx context.Context) ([]model.TransferReview, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT transfer_id, land_id, from_owner_id, to_owner_id, to_owner_name,
-			token_amount, total_price, request_type, status, COALESCE(reviewed_by, ''), COALESCE(remarks, ''), COALESCE(tx_id, '')
+			token_amount, total_price, request_type, status, COALESCE(payment_id, ''),
+			COALESCE(payment_status, 'NONE'), COALESCE(reviewed_by, ''), COALESCE(remarks, ''), COALESCE(tx_id, '')
 		FROM state_transfer_reviews ORDER BY updated_at DESC
 	`)
 	if err != nil {
@@ -137,7 +143,8 @@ func (r *StateRepository) ListTransfers(ctx context.Context) ([]model.TransferRe
 		var tr model.TransferReview
 		if err := rows.Scan(
 			&tr.TransferID, &tr.LandID, &tr.FromOwnerID, &tr.ToOwnerID, &tr.ToOwnerName,
-			&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.ReviewedBy, &tr.Remarks, &tr.TxID,
+			&tr.TokenAmount, &tr.TotalPrice, &tr.RequestType, &tr.Status, &tr.PaymentID,
+			&tr.PaymentStatus, &tr.ReviewedBy, &tr.Remarks, &tr.TxID,
 		); err != nil {
 			return nil, err
 		}
