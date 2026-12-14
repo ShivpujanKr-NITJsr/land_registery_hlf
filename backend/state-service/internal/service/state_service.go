@@ -36,7 +36,7 @@ func NewStateService(cfg *config.Config, repo *repository.StateRepository, gw bl
 		repo:       repo,
 		gw:         gw,
 		keydb:      keydb,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		httpClient: &http.Client{Timeout: cfg.HTTPTimeout},
 	}
 }
 
@@ -161,6 +161,7 @@ func (s *StateService) CreateLand(ctx context.Context, adminID string, input mod
 	if err := s.repo.UpsertLand(ctx, land); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [DB] StateRepo.UpsertLand(%s) saved to state-mariadb", land.LandID)
 
 	if s.keydb != nil {
 		keys := []string{"lands:all", "land:" + land.LandID, "tokens:owner:" + land.OwnerID}
@@ -279,8 +280,10 @@ func (s *StateService) ApproveTransfer(ctx context.Context, transferID, adminID,
 	if err := s.repo.UpsertTransferReview(ctx, tr); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [DB] StateRepo.UpsertTransferReview(%s, status=STATE_APPROVED) saved to state-mariadb", transferID)
 
 	// Forward to Operator Go Backend (State Government Go Backend -> Operator Go Backend)
+	log.Printf("[FLOW] [HTTP] state-service -> POST operator-service/api/v1/internal/transfers/state-approved (%s)", transferID)
 	if err := s.forwardToOperator(ctx, tr); err != nil {
 		return nil, err
 	}

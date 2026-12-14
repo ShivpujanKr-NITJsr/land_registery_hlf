@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 
@@ -157,6 +158,8 @@ func (s *TransferService) InitiateTransfer(
 	if err := ctx.GetStub().SetEvent(utils.EventTransferInitiated, eventPayload); err != nil {
 		return nil, err
 	}
+	log.Printf("[CC-FLOW] [TransferService.InitiateTransfer] PutState(%s, locked=%d) + PutState(%s, status=INITIATED) + SetEvent(%s)",
+		sellerToken.TokenID, sellerToken.LockedBalance, transferKey, utils.EventTransferInitiated)
 
 	return transfer, nil
 }
@@ -220,6 +223,8 @@ func (s *TransferService) ApproveTransferByState(
 	if err := ctx.GetStub().SetEvent(utils.EventTransferStateApproved, eventPayload); err != nil {
 		return nil, err
 	}
+	log.Printf("[CC-FLOW] [TransferService.ApproveTransferByState] PutState(%s, status=STATE_APPROVED) + PutState(%s) + SetEvent(%s)",
+		utils.TransferKey(transferID), utils.VerificationKey(verID), utils.EventTransferStateApproved)
 
 	return transfer, nil
 }
@@ -387,6 +392,8 @@ func (s *TransferService) ExecuteTokenTransfer(
 	if err := ctx.GetStub().SetEvent(utils.EventTokenTransferred, eventPayload); err != nil {
 		return nil, err
 	}
+	log.Printf("[CC-FLOW] [TransferService.ExecuteTokenTransfer] PutState(seller=%s bal=%d, buyer=%s bal=%d) + PutState(%s curOwners=%d prevOwners=%d) + SetEvent(%s)",
+		sellerToken.TokenID, sellerToken.Balance, buyerTokenKey, buyerToken.Balance, utils.LandKey(land.LandID), len(land.CurrentOwners), len(land.PreviousOwners), utils.EventTokenTransferred)
 
 	return transfer, nil
 }
@@ -548,6 +555,8 @@ func (s *TransferService) RejectTransfer(
 	if err := ctx.GetStub().SetEvent(utils.EventTransferRejected, eventPayload); err != nil {
 		return nil, err
 	}
+	log.Printf("[CC-FLOW] [TransferService.RejectTransfer] Unlocked %d tokens on %s + PutState(%s, status=REJECTED) + SetEvent(%s)",
+		transfer.TokenAmount, sellerToken.TokenID, utils.TransferKey(transferID), utils.EventTransferRejected)
 
 	return transfer, nil
 }

@@ -34,7 +34,7 @@ func NewOperatorService(cfg *config.Config, repo *repository.OperatorRepository,
 		repo:       repo,
 		gw:         gw,
 		keydb:      keydb,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		httpClient: &http.Client{Timeout: cfg.HTTPTimeout},
 	}
 }
 
@@ -144,9 +144,11 @@ func (s *OperatorService) VerifyAndExecuteTransfer(ctx context.Context, transfer
 	if err := s.repo.UpsertTransfer(ctx, tr); err != nil {
 		return nil, err
 	}
+	log.Printf("[FLOW] [DB] OperatorRepo.UpsertTransfer(%s, status=COMPLETED) saved to operator-mariadb", transferID)
 
 	if s.keydb != nil {
 		_ = s.keydb.Del(ctx, "lands:all", "land:"+tr.LandID, "tokens:owner:"+tr.FromOwnerID, "tokens:owner:"+tr.ToOwnerID).Err()
+		log.Printf("[FLOW] [CACHE] operator-service cleared KeyDB keys (lands:all, land:%s, tokens:owner:%s, tokens:owner:%s)", tr.LandID, tr.FromOwnerID, tr.ToOwnerID)
 	}
 
 	log.Printf("[FLOW] [OPERATOR] POST /api/v1/transfers/%s/execute -> Operator (%s) committed %d tokens (%s -> %s) on both peers & released $%.2f to seller | Tx=%s",

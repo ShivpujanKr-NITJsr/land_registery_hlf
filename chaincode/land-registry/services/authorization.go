@@ -2,6 +2,7 @@ package services
 
 import (
 	"fmt"
+	"log"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/land-registry/chaincode/utils"
@@ -23,8 +24,10 @@ func RequireStateGovMSP(ctx contractapi.TransactionContextInterface) error {
 		return err
 	}
 	if mspID != utils.StateGovMSP {
+		log.Printf("[CC-FLOW] [AUTH] DENIED MSP=%s (required=%s)", mspID, utils.StateGovMSP)
 		return fmt.Errorf("unauthorized MSP %q: operation is enabled for %s only", mspID, utils.StateGovMSP)
 	}
+	log.Printf("[CC-FLOW] [AUTH] OK MSP=%s verified for StateGovMSP-only operation", mspID)
 	return nil
 }
 
@@ -35,8 +38,10 @@ func RequireLandOperatorMSP(ctx contractapi.TransactionContextInterface) error {
 		return err
 	}
 	if mspID != utils.LandOperatorMSP {
+		log.Printf("[CC-FLOW] [AUTH] DENIED MSP=%s (required=%s)", mspID, utils.LandOperatorMSP)
 		return fmt.Errorf("unauthorized MSP %q: operation is enabled for %s only", mspID, utils.LandOperatorMSP)
 	}
+	log.Printf("[CC-FLOW] [AUTH] OK MSP=%s verified for LandOperatorMSP-only operation", mspID)
 	return nil
 }
 

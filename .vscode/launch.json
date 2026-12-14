@@ -1,0 +1,128 @@
+{
+  "version": "0.2.0",
+  "compounds": [
+    {
+      "name": "Debug ALL Backends (Live Fabric)",
+      "configurations": [
+        "Debug customer-service (:8081)",
+        "Debug state-service (:8082)",
+        "Debug operator-service (:8083)",
+        "Debug payment-service (:8084)"
+      ],
+      "stopAll": true
+    }
+  ],
+  "configurations": [
+    {
+      "name": "Debug customer-service (:8081)",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/backend/customer-service/cmd/server",
+      "env": {
+        "TZ": "Asia/Kolkata",
+        "PORT": "8081",
+        "DB_DSN": "customer_user:customer_pass@tcp(localhost:3307)/customer_db?parseTime=true",
+        "KEYDB_ADDR": "localhost:6379",
+        "STATE_SERVICE_URL": "http://localhost:8082",
+        "PAYMENT_SERVICE_URL": "http://localhost:8084",
+        "JWT_SECRET": "super-secret-customer-jwt-key-change-in-prod",
+        "INTERNAL_API_KEY": "internal-service-mesh-key",
+        "HTTP_TIMEOUT_SECONDS": "600",
+        "FABRIC_TIMEOUT_SECONDS": "600",
+        "FABRIC_ENABLED": "true",
+        "FABRIC_MSP_ID": "StateGovMSP",
+        "FABRIC_PEER_ENDPOINT": "localhost:7051",
+        "FABRIC_PEER_HOST_ALIAS": "peer0.stategov.land.com",
+        "FABRIC_TLS_CERT": "${workspaceFolder}/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt",
+        "FABRIC_CERT_PATH": "${workspaceFolder}/network/crypto-config/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/signcerts/User1@stategov.land.com-cert.pem",
+        "FABRIC_KEY_DIR": "${workspaceFolder}/network/crypto-config/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/keystore",
+        "FABRIC_CHANNEL": "landchannel",
+        "FABRIC_CHAINCODE": "landregistry"
+      }
+    },
+    {
+      "name": "Debug state-service (:8082)",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/backend/state-service/cmd/server",
+      "env": {
+        "TZ": "Asia/Kolkata",
+        "PORT": "8082",
+        "DB_DSN": "state_user:state_pass@tcp(localhost:3308)/state_db?parseTime=true",
+        "KEYDB_ADDR": "localhost:6379",
+        "OPERATOR_SERVICE_URL": "http://localhost:8083",
+        "CUSTOMER_SERVICE_URL": "http://localhost:8081",
+        "PAYMENT_SERVICE_URL": "http://localhost:8084",
+        "JWT_SECRET": "super-secret-state-jwt-key-change-in-prod",
+        "INTERNAL_API_KEY": "internal-service-mesh-key",
+        "HTTP_TIMEOUT_SECONDS": "600",
+        "FABRIC_TIMEOUT_SECONDS": "600",
+        "FABRIC_ENABLED": "true",
+        "FABRIC_MSP_ID": "StateGovMSP",
+        "FABRIC_PEER_ENDPOINT": "localhost:7051",
+        "FABRIC_PEER_HOST_ALIAS": "peer0.stategov.land.com",
+        "FABRIC_TLS_CERT": "${workspaceFolder}/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt",
+        "FABRIC_CERT_PATH": "${workspaceFolder}/network/crypto-config/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/signcerts/Admin@stategov.land.com-cert.pem",
+        "FABRIC_KEY_DIR": "${workspaceFolder}/network/crypto-config/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/keystore",
+        "FABRIC_CHANNEL": "landchannel",
+        "FABRIC_CHAINCODE": "landregistry"
+      }
+    },
+    {
+      "name": "Debug operator-service (:8083)",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/backend/operator-service/cmd/server",
+      "env": {
+        "TZ": "Asia/Kolkata",
+        "PORT": "8083",
+        "DB_DSN": "operator_user:operator_pass@tcp(localhost:3309)/operator_db?parseTime=true",
+        "KEYDB_ADDR": "localhost:6379",
+        "CUSTOMER_SERVICE_URL": "http://localhost:8081",
+        "STATE_SERVICE_URL": "http://localhost:8082",
+        "PAYMENT_SERVICE_URL": "http://localhost:8084",
+        "JWT_SECRET": "super-secret-operator-jwt-key-change-in-prod",
+        "INTERNAL_API_KEY": "internal-service-mesh-key",
+        "HTTP_TIMEOUT_SECONDS": "600",
+        "FABRIC_TIMEOUT_SECONDS": "600",
+        "FABRIC_ENABLED": "true",
+        "FABRIC_MSP_ID": "LandOperatorMSP",
+        "FABRIC_PEER_ENDPOINT": "localhost:9051",
+        "FABRIC_PEER_HOST_ALIAS": "peer0.operator.land.com",
+        "FABRIC_TLS_CERT": "${workspaceFolder}/network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/ca.crt",
+        "FABRIC_CERT_PATH": "${workspaceFolder}/network/crypto-config/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/signcerts/Admin@operator.land.com-cert.pem",
+        "FABRIC_KEY_DIR": "${workspaceFolder}/network/crypto-config/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/keystore",
+        "FABRIC_CHANNEL": "landchannel",
+        "FABRIC_CHAINCODE": "landregistry"
+      }
+    },
+    {
+      "name": "Debug payment-service (:8084)",
+      "type": "go",
+      "request": "launch",
+      "mode": "auto",
+      "program": "${workspaceFolder}/backend/payment-service/cmd/server",
+      "env": {
+        "TZ": "Asia/Kolkata",
+        "PORT": "8084",
+        "DB_DSN": "payment_user:payment_pass@tcp(localhost:3310)/payment_db?parseTime=true",
+        "INTERNAL_API_KEY": "internal-service-mesh-key",
+        "PAYMENT_PROVIDER": "MOCK_GATEWAY"
+      }
+    },
+    {
+      "name": "Debug Chaincode Unit Tests",
+      "type": "go",
+      "request": "launch",
+      "mode": "test",
+      "program": "${workspaceFolder}/chaincode/land-registry",
+      "args": [
+        "-test.v",
+        "-test.count=1"
+      ]
+    }
+  ]
+}

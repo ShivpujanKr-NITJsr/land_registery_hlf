@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"strconv"
 	"time"
 
 	"github.com/hyperledger/fabric-gateway/pkg/client"
@@ -91,10 +92,10 @@ func NewFabricGateway(enabled bool, mspID, endpoint, hostAlias, tlsCertPath, cer
 		id,
 		client.WithSign(sign),
 		client.WithClientConnection(conn),
-		client.WithEvaluateTimeout(10*time.Second),
-		client.WithEndorseTimeout(20*time.Second),
-		client.WithSubmitTimeout(20*time.Second),
-		client.WithCommitStatusTimeout(60*time.Second),
+		client.WithEvaluateTimeout(fabricTimeoutOr(10*time.Second)),
+		client.WithEndorseTimeout(fabricTimeoutOr(20*time.Second)),
+		client.WithSubmitTimeout(fabricTimeoutOr(20*time.Second)),
+		client.WithCommitStatusTimeout(fabricTimeoutOr(60*time.Second)),
 	)
 	if err != nil {
 		conn.Close()
@@ -112,6 +113,18 @@ func NewFabricGateway(enabled bool, mspID, endpoint, hostAlias, tlsCertPath, cer
 		contract:  contract,
 		chaincode: chaincodeName,
 	}, nil
+}
+
+func fabricTimeoutOr(fallback time.Duration) time.Duration {
+	if v := os.Getenv("FABRIC_TIMEOUT_SECONDS"); v != "" {
+		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+			d := time.Duration(secs) * time.Second
+			if d > fallback {
+				return d
+			}
+		}
+	}
+	return fallback
 }
 
 func (f *FabricGateway) Enabled() bool {

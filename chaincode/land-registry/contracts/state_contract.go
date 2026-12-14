@@ -3,6 +3,7 @@ package contracts
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/land-registry/chaincode/models"
@@ -38,6 +39,7 @@ func (c *StateContract) ensureServices() {
 // currentOwners[] hierarchy & previousOwners[] history, and mints tokens (strictly StateGovMSP only).
 func (c *StateContract) CreateLand(ctx contractapi.TransactionContextInterface, landInputJSON string) (*models.Land, error) {
 	c.ensureServices()
+	log.Printf("[CC-FLOW] -> StateContract.CreateLand invoked (Tx=%s)", ctx.GetStub().GetTxID())
 	var input models.CreateLandInput
 	if err := json.Unmarshal([]byte(landInputJSON), &input); err != nil {
 		return nil, fmt.Errorf("invalid CreateLand JSON payload: %w", err)
@@ -77,6 +79,7 @@ func (c *StateContract) InitiateTransfer(
 	requestType, paymentID, toRelation, toParentOwnerID, deedNumber string,
 ) (*models.TransferRequest, error) {
 	c.ensureServices()
+	log.Printf("[CC-FLOW] -> StateContract.InitiateTransfer invoked transferId=%s land=%s (%s -> %s, tokens=%d)", transferID, landID, fromOwnerID, toOwnerID, tokenAmount)
 	return c.transferSvc.InitiateTransfer(
 		ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName,
 		tokenAmount, totalPrice, requestType, paymentID, toRelation, toParentOwnerID, deedNumber,
@@ -89,6 +92,7 @@ func (c *StateContract) ApproveTransfer(
 	transferID, stateAdminID, remarks string,
 ) (*models.TransferRequest, error) {
 	c.ensureServices()
+	log.Printf("[CC-FLOW] -> StateContract.ApproveTransfer invoked transferId=%s admin=%s", transferID, stateAdminID)
 	return c.transferSvc.ApproveTransferByState(ctx, transferID, stateAdminID, remarks)
 }
 

@@ -3,6 +3,7 @@ package contracts
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/land-registry/chaincode/models"
@@ -39,6 +40,7 @@ func (c *OperatorContract) ensureServices() {
 // while strictly enforcing StateGovMSP so creation succeeds ONLY when invoked by the State Government org.
 func (c *OperatorContract) CreateLand(ctx contractapi.TransactionContextInterface, landInputJSON string) (*models.Land, error) {
 	c.ensureServices()
+	log.Printf("[CC-FLOW] -> OperatorContract.CreateLand invoked (Tx=%s) [will enforce StateGovMSP]", ctx.GetStub().GetTxID())
 	var input models.CreateLandInput
 	if err := json.Unmarshal([]byte(landInputJSON), &input); err != nil {
 		return nil, fmt.Errorf("invalid CreateLand JSON payload: %w", err)
@@ -91,6 +93,7 @@ func (c *OperatorContract) VerifyAndTransferTokens(
 	transferID, operatorAdminID, remarks string,
 ) (*models.TransferRequest, error) {
 	c.ensureServices()
+	log.Printf("[CC-FLOW] -> OperatorContract.VerifyAndTransferTokens invoked transferId=%s admin=%s", transferID, operatorAdminID)
 	return c.transferSvc.ExecuteTokenTransfer(ctx, transferID, operatorAdminID, remarks)
 }
 

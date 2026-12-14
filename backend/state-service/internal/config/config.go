@@ -1,6 +1,10 @@
 package config
 
-import "os"
+import (
+	"os"
+	"strconv"
+	"time"
+)
 
 type Config struct {
 	Port               string
@@ -11,6 +15,7 @@ type Config struct {
 	PaymentServiceURL  string
 	JWTSecret          string
 	InternalAPIKey     string
+	HTTPTimeout        time.Duration
 	FabricEnabled      bool
 	FabricMSPID        string
 	FabricEndpoint     string
@@ -32,6 +37,7 @@ func Load() *Config {
 		PaymentServiceURL:  getEnv("PAYMENT_SERVICE_URL", "http://localhost:8084"),
 		JWTSecret:          getEnv("JWT_SECRET", "super-secret-state-jwt-key-change-in-prod"),
 		InternalAPIKey:     getEnv("INTERNAL_API_KEY", "internal-service-mesh-key"),
+		HTTPTimeout:        getDurationEnvSeconds("HTTP_TIMEOUT_SECONDS", 15*time.Second),
 		FabricEnabled:      getEnv("FABRIC_ENABLED", "false") == "true",
 		FabricMSPID:        getEnv("FABRIC_MSP_ID", "StateGovMSP"),
 		FabricEndpoint:     getEnv("FABRIC_PEER_ENDPOINT", "localhost:7051"),
@@ -47,6 +53,15 @@ func Load() *Config {
 func getEnv(key, fallback string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return fallback
+}
+
+func getDurationEnvSeconds(key string, fallback time.Duration) time.Duration {
+	if v := os.Getenv(key); v != "" {
+		if secs, err := strconv.Atoi(v); err == nil && secs > 0 {
+			return time.Duration(secs) * time.Second
+		}
 	}
 	return fallback
 }

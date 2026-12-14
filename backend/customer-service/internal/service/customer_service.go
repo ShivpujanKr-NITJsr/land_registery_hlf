@@ -35,7 +35,7 @@ func NewCustomerService(cfg *config.Config, repo *repository.CustomerRepository,
 		repo:       repo,
 		keydb:      keydb,
 		gw:         gw,
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		httpClient: &http.Client{Timeout: cfg.HTTPTimeout},
 	}
 }
 
@@ -116,8 +116,10 @@ func (s *CustomerService) ListCustomers(ctx context.Context) ([]model.Customer, 
 func (s *CustomerService) GetLands(ctx context.Context) ([]model.Land, string, error) {
 	var cached []model.Land
 	if hit, err := s.keydb.GetJSON(ctx, "lands:all", &cached); err == nil && hit {
+		log.Printf("[FLOW] [CACHE] CustomerService.GetLands() -> KeyDB GET lands:all HIT (%d lands)", len(cached))
 		return cached, "keydb", nil
 	}
+	log.Printf("[FLOW] [CACHE] CustomerService.GetLands() -> KeyDB MISS -> evaluating Fabric StateContract:GetAllLands")
 
 	if s.gw.Enabled() {
 		raw, err := s.gw.Evaluate(ctx, "StateContract:GetAllLands")
@@ -128,6 +130,7 @@ func (s *CustomerService) GetLands(ctx context.Context) ([]model.Land, string, e
 					_ = s.repo.UpsertLand(ctx, &lands[i])
 				}
 				_ = s.keydb.SetJSON(ctx, "lands:all", lands, 2*time.Minute)
+				log.Printf("[FLOW] [DB] CustomerRepo.UpsertLand(customer-mariadb) + KeyDB SET lands:all (%d lands)", len(lands))
 				return lands, "fabric", nil
 			}
 		}
@@ -141,6 +144,7 @@ func (s *CustomerService) GetLands(ctx context.Context) ([]model.Land, string, e
 		lands = []model.Land{}
 	}
 	_ = s.keydb.SetJSON(ctx, "lands:all", lands, 2*time.Minute)
+	log.Printf("[FLOW] [DB] CustomerRepo.GetLands(customer-mariadb) fallback (%d lands) -> cached in KeyDB", len(lands))
 	return lands, "mariadb", nil
 }
 
@@ -148,8 +152,10 @@ func (s *CustomerService) GetMyTokens(ctx context.Context, customerID string) ([
 	cacheKey := "tokens:owner:" + customerID
 	var cached []model.LandToken
 	if hit, err := s.keydb.GetJSON(ctx, cacheKey, &cached); err == nil && hit {
+		log.Printf("[FLOW] [CACHE] CustomerService.GetMyTokens(%s) -> KeyDB HIT (%d tokens)", customerID, len(cached))
 		return cached, "keydb", nil
 	}
+	log.Printf("[FLOW] [CACHE] CustomerService.GetMyTokens(%s) -> KeyDB MISS -> querying Fabric StateContract:GetTokensByOwner", customerID)
 
 	if s.gw.Enabled() {
 		raw, err := s.gw.Evaluate(ctx, "StateContract:GetTokensByOwner", customerID)
@@ -160,6 +166,7 @@ func (s *CustomerService) GetMyTokens(ctx context.Context, customerID string) ([
 					_ = s.repo.UpsertToken(ctx, &tokens[i])
 				}
 				_ = s.keydb.SetJSON(ctx, cacheKey, tokens, 2*time.Minute)
+				log.Printf("[FLOW] [DB] CustomerRepo.UpsertToken(customer-mariadb) + KeyDB SET %s (%d tokens)", cacheKey, len(tokens))
 				return tokens, "fabric", nil
 			}
 		}
@@ -257,8 +264,10 @@ func (s *CustomerService) InitiateTransfer(ctx context.Context, customerID, cust
 		s.refundEscrow(ctx, transfer.TransferID, "customer-mariadb persistence failed")
 		return nil, err
 	}
+	log.Printf("[FLOW] [DB] CustomerRepo.UpsertTransfer(%s, status=INITIATED) saved to customer-mariadb", transfer.TransferID)
 
 	// 3. Forward to State Government Go Backend
+	log.Printf("[FLOW] [HTTP] customer-service -> POST state-service/api/v1/internal/transfers/initiate (%s)", transfer.TransferID)
 	payloadBytes, _ := json.Marshal(transfer)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.cfg.StateServiceURL+"/api/v1/internal/transfers/initiate", bytes.NewReader(payloadBytes))
 	if err != nil {

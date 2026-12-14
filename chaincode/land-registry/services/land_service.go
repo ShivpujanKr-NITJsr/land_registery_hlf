@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 
@@ -209,6 +210,8 @@ func (s *LandService) CreateLandAndMintTokens(
 	if err := ctx.GetStub().PutState(landKey, landBytes); err != nil {
 		return nil, fmt.Errorf("failed to store land: %w", err)
 	}
+	log.Printf("[CC-FLOW] [LandService.CreateLandAndMintTokens] PutState(%s) | owners=%d | prevOwners=%d | totalTokens=%d",
+		landKey, len(currentOwners), len(previousOwners), input.TotalTokens)
 
 	// Mint LandToken balances for every current owner in the hierarchy
 	mintedTokens := make([]*models.LandToken, 0, len(currentOwners))
@@ -233,6 +236,7 @@ func (s *LandService) CreateLandAndMintTokens(
 		if err := ctx.GetStub().PutState(tokenKey, tokenBytes); err != nil {
 			return nil, fmt.Errorf("failed to store land token: %w", err)
 		}
+		log.Printf("[CC-FLOW] [LandService.CreateLandAndMintTokens] PutState(%s) minted balance=%d for %s", tokenKey, co.Tokens, co.OwnerID)
 		mintedTokens = append(mintedTokens, token)
 	}
 
@@ -245,6 +249,7 @@ func (s *LandService) CreateLandAndMintTokens(
 	if err := ctx.GetStub().SetEvent(utils.EventLandCreated, eventPayload); err != nil {
 		return nil, fmt.Errorf("failed to emit %s event: %w", utils.EventLandCreated, err)
 	}
+	log.Printf("[CC-FLOW] [LandService.CreateLandAndMintTokens] SetEvent(%s) tx=%s", utils.EventLandCreated, ctx.GetStub().GetTxID())
 
 	return land, nil
 }
