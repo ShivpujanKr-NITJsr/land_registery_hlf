@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS lands_cache (
     owner_id VARCHAR(64) NOT NULL,
     owner_name VARCHAR(120) NOT NULL,
     status VARCHAR(40) NOT NULL,
+    details_json LONGTEXT,
     verified_by_state BOOLEAN NOT NULL DEFAULT TRUE,
     verified_by_operator BOOLEAN NOT NULL DEFAULT FALSE,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
@@ -50,6 +51,9 @@ CREATE TABLE IF NOT EXISTS customer_transfers (
     from_owner_id VARCHAR(64) NOT NULL,
     to_owner_id VARCHAR(64) NOT NULL,
     to_owner_name VARCHAR(120) NOT NULL DEFAULT '',
+    to_relation VARCHAR(32) DEFAULT 'BUYER',
+    to_parent_owner_id VARCHAR(64) DEFAULT '',
+    deed_number VARCHAR(64) DEFAULT '',
     token_amount BIGINT NOT NULL,
     total_price DOUBLE NOT NULL,
     request_type VARCHAR(16) NOT NULL,

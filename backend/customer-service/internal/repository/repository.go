@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"github.com/land-registry/customer-service/internal/model"
@@ -13,8 +14,12 @@ type CustomerRepository struct {
 }
 
 func NewCustomerRepository(db *sql.DB) *CustomerRepository {
+	_, _ = db.Exec(`ALTER TABLE lands_cache ADD COLUMN IF NOT EXISTS details_json LONGTEXT`)
 	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS payment_id VARCHAR(64) DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS payment_status VARCHAR(32) DEFAULT 'NONE'`)
+	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS to_relation VARCHAR(32) DEFAULT 'BUYER'`)
+	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS to_parent_owner_id VARCHAR(64) DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE customer_transfers ADD COLUMN IF NOT EXISTS deed_number VARCHAR(64) DEFAULT ''`)
 	return &CustomerRepository{db: db}
 }
 
@@ -75,12 +80,13 @@ func (r *CustomerRepository) ListCustomers(ctx context.Context) ([]model.Custome
 }
 
 func (r *CustomerRepository) UpsertLand(ctx context.Context, l *model.Land) error {
+	detailsBytes, _ := json.Marshal(l)
 	_, err := r.db.ExecContext(ctx, `
 		INSERT INTO lands_cache (
 			land_id, parcel_number, survey_number, title, location, district, state_name,
 			area_sq_ft, valuation, price_per_token, total_tokens, available_tokens, token_symbol,
-			owner_id, owner_name, status, verified_by_state, verified_by_operator
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			owner_id, owner_name, status, details_json, verified_by_state, verified_by_operator
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON DUPLICATE KEY UPDATE
 			parcel_number=VALUES(parcel_number), survey_number=VALUES(survey_number),
 			title=VALUES(title), location=VALUES(location), district=VALUES(district),
@@ -88,10 +94,11 @@ func (r *CustomerRepository) UpsertLand(ctx context.Context, l *model.Land) erro
 			price_per_token=VALUES(price_per_token), total_tokens=VALUES(total_tokens),
 			available_tokens=VALUES(available_tokens), token_symbol=VALUES(token_symbol),
 			owner_id=VALUES(owner_id), owner_name=VALUES(owner_name), status=VALUES(status),
+			details_json=VALUES(details_json),
 			verified_by_state=VALUES(verified_by_state), verified_by_operator=VALUES(verified_by_operator)
 	`, l.LandID, l.ParcelNumber, l.SurveyNumber, l.Title, l.Location, l.District, l.State,
 		l.AreaSqFt, l.Valuation, l.PricePerToken, l.TotalTokens, l.AvailableTokens, l.TokenSymbol,
-		l.OwnerID, l.OwnerName, l.Status, l.VerifiedByState, l.VerifiedByOperator)
+		l.OwnerID, l.OwnerName, l.Status, string(detailsBytes), l.VerifiedByState, l.VerifiedByOperator)
 	return err
 }
 
@@ -99,7 +106,7 @@ func (r *CustomerRepository) GetLands(ctx context.Context) ([]model.Land, error)
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT land_id, parcel_number, survey_number, title, location, district, state_name,
 			area_sq_ft, valuation, price_per_token, total_tokens, available_tokens, token_symbol,
-			owner_id, owner_name, status, verified_by_state, verified_by_operator
+			owner_id, owner_name, status, COALESCE(details_json, ''), verified_by_state, verified_by_operator
 		FROM lands_cache ORDER BY updated_at DESC
 	`)
 	if err != nil {
@@ -110,12 +117,25 @@ func (r *CustomerRepository) GetLands(ctx context.Context) ([]model.Land, error)
 	var lands []model.Land
 	for rows.Next() {
 		var l model.Land
+		var detailsJSON string
 		if err := rows.Scan(
 			&l.LandID, &l.ParcelNumber, &l.SurveyNumber, &l.Title, &l.Location, &l.District, &l.State,
 			&l.AreaSqFt, &l.Valuation, &l.PricePerToken, &l.TotalTokens, &l.AvailableTokens, &l.TokenSymbol,
-			&l.OwnerID, &l.OwnerName, &l.Status, &l.VerifiedByState, &l.VerifiedByOperator,
+			&l.OwnerID, &l.OwnerName, &l.Status, &detailsJSON, &l.VerifiedByState, &l.VerifiedByOperator,
 		); err != nil {
 			return nil, err
+		}
+		if detailsJSON != "" {
+			var full model.Land
+			if json.Unmarshal([]byte(detailsJSON), &full) == nil && full.LandID != "" {
+				l = full
+			}
+		}
+		if l.CurrentOwners == nil {
+			l.CurrentOwners = []model.CurrentOwnerShare{}
+		}
+		if l.PreviousOwners == nil {
+			l.PreviousOwners = []model.OwnershipHistoryRecord{}
 		}
 		lands = append(lands, l)
 	}
@@ -126,19 +146,26 @@ func (r *CustomerRepository) GetLandByID(ctx context.Context, landID string) (*m
 	row := r.db.QueryRowContext(ctx, `
 		SELECT land_id, parcel_number, survey_number, title, location, district, state_name,
 			area_sq_ft, valuation, price_per_token, total_tokens, available_tokens, token_symbol,
-			owner_id, owner_name, status, verified_by_state, verified_by_operator
+			owner_id, owner_name, status, COALESCE(details_json, ''), verified_by_state, verified_by_operator
 		FROM lands_cache WHERE land_id = ?
 	`, landID)
 	var l model.Land
+	var detailsJSON string
 	if err := row.Scan(
 		&l.LandID, &l.ParcelNumber, &l.SurveyNumber, &l.Title, &l.Location, &l.District, &l.State,
 		&l.AreaSqFt, &l.Valuation, &l.PricePerToken, &l.TotalTokens, &l.AvailableTokens, &l.TokenSymbol,
-		&l.OwnerID, &l.OwnerName, &l.Status, &l.VerifiedByState, &l.VerifiedByOperator,
+		&l.OwnerID, &l.OwnerName, &l.Status, &detailsJSON, &l.VerifiedByState, &l.VerifiedByOperator,
 	); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
+	}
+	if detailsJSON != "" {
+		var full model.Land
+		if json.Unmarshal([]byte(detailsJSON), &full) == nil && full.LandID != "" {
+			l = full
+		}
 	}
 	return &l, nil
 }

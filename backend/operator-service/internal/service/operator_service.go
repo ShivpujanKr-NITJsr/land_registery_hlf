@@ -237,9 +237,12 @@ func (s *OperatorService) AttemptCreateLand(ctx context.Context) error {
 	if !s.gw.Enabled() {
 		return fmt.Errorf("unauthorized MSP \"LandOperatorMSP\": land creation is enabled for StateGovMSP only")
 	}
-	_, _, err := s.gw.Submit(ctx, "OperatorContract:CreateLand",
-		"LAND-TEST", "P-0", "S-0", "Test", "Loc", "Dist", "State", "100", "100", "10", "10", "OP", "OP",
-	)
+	payload, _ := json.Marshal(map[string]interface{}{
+		"landId": "LAND-TEST", "parcelNumber": "P-0", "title": "Test",
+		"location": "Loc", "areaSqFt": 100, "valuation": 100, "pricePerToken": 10,
+		"totalTokens": 10, "ownerId": "OP", "ownerName": "OP",
+	})
+	_, _, err := s.gw.Submit(ctx, "OperatorContract:CreateLand", string(payload))
 	return err
 }
 

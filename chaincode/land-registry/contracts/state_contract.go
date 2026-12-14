@@ -1,6 +1,9 @@
 package contracts
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/land-registry/chaincode/models"
 	"github.com/land-registry/chaincode/services"
@@ -31,19 +34,15 @@ func (c *StateContract) ensureServices() {
 	}
 }
 
-// CreateLand creates a new land asset and mints land tokens (strictly restricted to StateGovMSP).
-func (c *StateContract) CreateLand(
-	ctx contractapi.TransactionContextInterface,
-	landID, parcelNumber, surveyNumber, title, location, district, state string,
-	areaSqFt, valuation, pricePerToken float64,
-	totalTokens int64,
-	ownerID, ownerName string,
-) (*models.Land, error) {
+// CreateLand parses a JSON CreateLandInput payload, creates the real-world land asset with
+// currentOwners[] hierarchy & previousOwners[] history, and mints tokens (strictly StateGovMSP only).
+func (c *StateContract) CreateLand(ctx contractapi.TransactionContextInterface, landInputJSON string) (*models.Land, error) {
 	c.ensureServices()
-	return c.landSvc.CreateLandAndMintTokens(
-		ctx, landID, parcelNumber, surveyNumber, title, location, district, state,
-		areaSqFt, valuation, pricePerToken, totalTokens, ownerID, ownerName,
-	)
+	var input models.CreateLandInput
+	if err := json.Unmarshal([]byte(landInputJSON), &input); err != nil {
+		return nil, fmt.Errorf("invalid CreateLand JSON payload: %w", err)
+	}
+	return c.landSvc.CreateLandAndMintTokens(ctx, input)
 }
 
 // VerifyLand records StateGov verification for an existing land parcel.
@@ -69,16 +68,19 @@ func (c *StateContract) ListLandForSale(
 	return c.landSvc.ListLandTokensForSale(ctx, landID, ownerID, tokenAmount, pricePerToken)
 }
 
-// InitiateTransfer records a customer buy/sell transfer request on the ledger and locks seller tokens.
+// InitiateTransfer records a customer buy/sell or family-share transfer request on the ledger and locks seller tokens.
 func (c *StateContract) InitiateTransfer(
 	ctx contractapi.TransactionContextInterface,
 	transferID, landID, fromOwnerID, toOwnerID, toOwnerName string,
 	tokenAmount int64,
 	totalPrice float64,
-	requestType, paymentID string,
+	requestType, paymentID, toRelation, toParentOwnerID, deedNumber string,
 ) (*models.TransferRequest, error) {
 	c.ensureServices()
-	return c.transferSvc.InitiateTransfer(ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName, tokenAmount, totalPrice, requestType, paymentID)
+	return c.transferSvc.InitiateTransfer(
+		ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName,
+		tokenAmount, totalPrice, requestType, paymentID, toRelation, toParentOwnerID, deedNumber,
+	)
 }
 
 // ApproveTransfer approves an initiated buy/sell request at the State Government level (StateGovMSP only).

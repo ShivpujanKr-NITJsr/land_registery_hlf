@@ -1,12 +1,54 @@
+export interface LandBoundaries {
+  north: string;
+  south: string;
+  east: string;
+  west: string;
+}
+
+export interface CurrentOwnerShare {
+  ownerId: string;
+  ownerName: string;
+  relation: string;
+  parentOwnerId?: string;
+  tokens: number;
+  sharePercent?: number;
+  deedNumber?: string;
+  acquiredAt?: string;
+}
+
+export interface OwnershipHistoryRecord {
+  ownerId: string;
+  ownerName: string;
+  relation: string;
+  parentOwnerId?: string;
+  tokensHeld: number;
+  sharePercent: number;
+  deedNumber?: string;
+  acquiredAt?: string;
+  transferredAt?: string;
+  txId?: string;
+}
+
 export interface Land {
   landId: string;
   parcelNumber: string;
   surveyNumber: string;
+  khataNumber?: string;
+  khesraNumber?: string;
+  deedNumber?: string;
+  registryOffice?: string;
+  landType?: string;
   title: string;
   location: string;
+  circle?: string;
   district: string;
   state: string;
+  pinCode?: string;
   areaSqFt: number;
+  areaUnit?: string;
+  boundaries?: LandBoundaries;
+  encumbranceStatus?: string;
+  documentHash?: string;
   valuation: number;
   pricePerToken: number;
   totalTokens: number;
@@ -14,6 +56,8 @@ export interface Land {
   tokenSymbol: string;
   ownerId: string;
   ownerName: string;
+  currentOwners?: CurrentOwnerShare[];
+  previousOwners?: OwnershipHistoryRecord[];
   status: string;
   txId?: string;
 }
@@ -35,6 +79,9 @@ export interface TransferItem {
   fromOwnerId: string;
   toOwnerId: string;
   toOwnerName: string;
+  toRelation?: string;
+  toParentOwnerId?: string;
+  deedNumber?: string;
   tokenAmount: number;
   totalPrice: number;
   requestType: string;

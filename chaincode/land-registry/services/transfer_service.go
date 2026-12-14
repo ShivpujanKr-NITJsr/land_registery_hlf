@@ -3,6 +3,8 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"strings"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/land-registry/chaincode/models"
@@ -27,7 +29,7 @@ func (s *TransferService) InitiateTransfer(
 	transferID, landID, fromOwnerID, toOwnerID, toOwnerName string,
 	tokenAmount int64,
 	totalPrice float64,
-	requestType, paymentID string,
+	requestType, paymentID, toRelation, toParentOwnerID, deedNumber string,
 ) (*models.TransferRequest, error) {
 	if _, err := RequireAuthorizedOrg(ctx); err != nil {
 		return nil, err
@@ -113,6 +115,9 @@ func (s *TransferService) InitiateTransfer(
 	if toOwnerName == "" {
 		toOwnerName = toOwnerID
 	}
+	if strings.TrimSpace(toRelation) == "" {
+		toRelation = "BUYER"
+	}
 
 	paymentStatus := "NONE"
 	if paymentID != "" {
@@ -120,21 +125,24 @@ func (s *TransferService) InitiateTransfer(
 	}
 
 	transfer := &models.TransferRequest{
-		DocType:       utils.DocTypeTransfer,
-		TransferID:    transferID,
-		LandID:        landID,
-		FromOwnerID:   fromOwnerID,
-		ToOwnerID:     toOwnerID,
-		ToOwnerName:   toOwnerName,
-		TokenAmount:   tokenAmount,
-		TotalPrice:    totalPrice,
-		RequestType:   requestType,
-		Status:        utils.TransferStatusInitiated,
-		PaymentID:     paymentID,
-		PaymentStatus: paymentStatus,
-		TxID:          ctx.GetStub().GetTxID(),
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		DocType:         utils.DocTypeTransfer,
+		TransferID:      transferID,
+		LandID:          landID,
+		FromOwnerID:     fromOwnerID,
+		ToOwnerID:       toOwnerID,
+		ToOwnerName:     toOwnerName,
+		ToRelation:      toRelation,
+		ToParentOwnerID: toParentOwnerID,
+		DeedNumber:      deedNumber,
+		TokenAmount:     tokenAmount,
+		TotalPrice:      totalPrice,
+		RequestType:     requestType,
+		Status:          utils.TransferStatusInitiated,
+		PaymentID:       paymentID,
+		PaymentStatus:   paymentStatus,
+		TxID:            ctx.GetStub().GetTxID(),
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	transferBytes, err := json.Marshal(transfer)
@@ -191,7 +199,6 @@ func (s *TransferService) ApproveTransferByState(
 		return nil, err
 	}
 
-	// Record StateGov verification audit entry
 	verID := fmt.Sprintf("STATE_%s", transferID)
 	verRec := &models.VerificationRecord{
 		DocType:        utils.DocTypeVerification,
@@ -217,7 +224,8 @@ func (s *TransferService) ApproveTransferByState(
 	return transfer, nil
 }
 
-// ExecuteTokenTransfer performs the final LandOperatorMSP verification and transfers the locked tokens to the buyer.
+// ExecuteTokenTransfer performs the final LandOperatorMSP verification, transfers locked tokens to the buyer,
+// updates Land.CurrentOwners[] hierarchy, and archives exited owners into Land.PreviousOwners[].
 func (s *TransferService) ExecuteTokenTransfer(
 	ctx contractapi.TransactionContextInterface,
 	transferID, operatorAdminID, remarks string,
@@ -254,6 +262,7 @@ func (s *TransferService) ExecuteTokenTransfer(
 	if err != nil {
 		return nil, err
 	}
+	txID := ctx.GetStub().GetTxID()
 
 	// Deduct from seller's locked balance
 	sellerToken.LockedBalance -= transfer.TokenAmount
@@ -311,16 +320,13 @@ func (s *TransferService) ExecuteTokenTransfer(
 		return nil, err
 	}
 
-	// Update Land metadata
+	// Update CurrentOwners[] hierarchy and PreviousOwners[] history
+	s.applyOwnershipChanges(land, transfer, sellerToken, buyerToken, now, txID)
+
 	if land.AvailableTokens >= transfer.TokenAmount {
 		land.AvailableTokens -= transfer.TokenAmount
 	} else {
 		land.AvailableTokens = 0
-	}
-	// If seller no longer holds any tokens, transfer primary ownership record to buyer
-	if sellerToken.Balance == 0 && sellerToken.LockedBalance == 0 {
-		land.OwnerID = transfer.ToOwnerID
-		land.OwnerName = buyerToken.OwnerName
 	}
 	if land.AvailableTokens > 0 {
 		land.Status = utils.LandStatusListed
@@ -344,7 +350,7 @@ func (s *TransferService) ExecuteTokenTransfer(
 		transfer.PaymentStatus = "SETTLED"
 	}
 	transfer.OperatorApprovedBy = operatorAdminID
-	transfer.TxID = ctx.GetStub().GetTxID()
+	transfer.TxID = txID
 	transfer.UpdatedAt = now
 
 	transferBytes, err := json.Marshal(transfer)
@@ -355,7 +361,6 @@ func (s *TransferService) ExecuteTokenTransfer(
 		return nil, err
 	}
 
-	// Record LandOperator verification audit entry
 	verID := fmt.Sprintf("OP_%s", transferID)
 	verRec := &models.VerificationRecord{
 		DocType:        utils.DocTypeVerification,
@@ -386,6 +391,96 @@ func (s *TransferService) ExecuteTokenTransfer(
 	return transfer, nil
 }
 
+func (s *TransferService) applyOwnershipChanges(
+	land *models.Land,
+	transfer *models.TransferRequest,
+	sellerToken, buyerToken *models.LandToken,
+	now, txID string,
+) {
+	if land.CurrentOwners == nil {
+		land.CurrentOwners = []models.CurrentOwnerShare{}
+	}
+	if land.PreviousOwners == nil {
+		land.PreviousOwners = []models.OwnershipHistoryRecord{}
+	}
+
+	sellerRemaining := sellerToken.Balance + sellerToken.LockedBalance
+	updatedCurrent := make([]models.CurrentOwnerShare, 0, len(land.CurrentOwners)+1)
+	buyerFound := false
+
+	for _, co := range land.CurrentOwners {
+		if co.OwnerID == transfer.FromOwnerID {
+			if sellerRemaining == 0 {
+				// Full exit: archive seller into PreviousOwners[]
+				land.PreviousOwners = append(land.PreviousOwners, models.OwnershipHistoryRecord{
+					OwnerID:       co.OwnerID,
+					OwnerName:     co.OwnerName,
+					Relation:      co.Relation,
+					ParentOwnerID: co.ParentOwnerID,
+					TokensHeld:    co.Tokens,
+					SharePercent:  co.SharePercent,
+					DeedNumber:    co.DeedNumber,
+					AcquiredAt:    co.AcquiredAt,
+					TransferredAt: now,
+					TxID:          txID,
+				})
+				continue
+			}
+			co.Tokens = sellerRemaining
+			co.SharePercent = math.Round((float64(co.Tokens)*100.0/float64(land.TotalTokens))*100) / 100
+			updatedCurrent = append(updatedCurrent, co)
+			continue
+		}
+
+		if co.OwnerID == transfer.ToOwnerID {
+			buyerFound = true
+			co.Tokens = buyerToken.Balance + buyerToken.LockedBalance
+			co.SharePercent = math.Round((float64(co.Tokens)*100.0/float64(land.TotalTokens))*100) / 100
+			if transfer.ToOwnerName != "" {
+				co.OwnerName = transfer.ToOwnerName
+			}
+			updatedCurrent = append(updatedCurrent, co)
+			continue
+		}
+
+		updatedCurrent = append(updatedCurrent, co)
+	}
+
+	if !buyerFound {
+		rel := strings.TrimSpace(transfer.ToRelation)
+		if rel == "" {
+			rel = "BUYER"
+		}
+		deed := strings.TrimSpace(transfer.DeedNumber)
+		if deed == "" {
+			deed = fmt.Sprintf("DEED-%s", transfer.TransferID)
+		}
+		buyerTotal := buyerToken.Balance + buyerToken.LockedBalance
+		updatedCurrent = append(updatedCurrent, models.CurrentOwnerShare{
+			OwnerID:       transfer.ToOwnerID,
+			OwnerName:     buyerToken.OwnerName,
+			Relation:      rel,
+			ParentOwnerID: transfer.ToParentOwnerID,
+			Tokens:        buyerTotal,
+			SharePercent:  math.Round((float64(buyerTotal)*100.0/float64(land.TotalTokens))*100) / 100,
+			DeedNumber:    deed,
+			AcquiredAt:    now,
+		})
+	}
+
+	land.CurrentOwners = updatedCurrent
+	if len(land.CurrentOwners) > 0 {
+		primary := land.CurrentOwners[0]
+		for _, co := range land.CurrentOwners {
+			if co.Tokens > primary.Tokens {
+				primary = co
+			}
+		}
+		land.OwnerID = primary.OwnerID
+		land.OwnerName = primary.OwnerName
+	}
+}
+
 // RejectTransfer rejects a pending transfer and unlocks the seller's tokens.
 func (s *TransferService) RejectTransfer(
 	ctx contractapi.TransactionContextInterface,
@@ -413,7 +508,6 @@ func (s *TransferService) RejectTransfer(
 		return nil, err
 	}
 
-	// Unlock seller tokens
 	if sellerToken.LockedBalance >= transfer.TokenAmount {
 		sellerToken.LockedBalance -= transfer.TokenAmount
 		sellerToken.Balance += transfer.TokenAmount

@@ -1,6 +1,9 @@
 package contracts
 
 import (
+	"encoding/json"
+	"fmt"
+
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/land-registry/chaincode/models"
 	"github.com/land-registry/chaincode/services"
@@ -8,7 +11,7 @@ import (
 
 // OperatorContract implements the Land Operator organization (LandOperatorMSP) smart contract.
 // It shares the land creation interface (which strictly enforces StateGovMSP authorization)
-// and handles final operator verification and atomic token transfer on the ledger.
+// and handles final operator verification, atomic token transfer, and ownership history updates.
 type OperatorContract struct {
 	contractapi.Contract
 	landSvc     *services.LandService
@@ -34,18 +37,13 @@ func (c *OperatorContract) ensureServices() {
 
 // CreateLand exposes the land creation endpoint on OperatorContract as well,
 // while strictly enforcing StateGovMSP so creation succeeds ONLY when invoked by the State Government org.
-func (c *OperatorContract) CreateLand(
-	ctx contractapi.TransactionContextInterface,
-	landID, parcelNumber, surveyNumber, title, location, district, state string,
-	areaSqFt, valuation, pricePerToken float64,
-	totalTokens int64,
-	ownerID, ownerName string,
-) (*models.Land, error) {
+func (c *OperatorContract) CreateLand(ctx contractapi.TransactionContextInterface, landInputJSON string) (*models.Land, error) {
 	c.ensureServices()
-	return c.landSvc.CreateLandAndMintTokens(
-		ctx, landID, parcelNumber, surveyNumber, title, location, district, state,
-		areaSqFt, valuation, pricePerToken, totalTokens, ownerID, ownerName,
-	)
+	var input models.CreateLandInput
+	if err := json.Unmarshal([]byte(landInputJSON), &input); err != nil {
+		return nil, fmt.Errorf("invalid CreateLand JSON payload: %w", err)
+	}
+	return c.landSvc.CreateLandAndMintTokens(ctx, input)
 }
 
 // VerifyLandRecord records LandOperator verification for a land parcel (LandOperatorMSP only).
@@ -77,14 +75,27 @@ func (c *OperatorContract) InitiateTransfer(
 	transferID, landID, fromOwnerID, toOwnerID, toOwnerName string,
 	tokenAmount int64,
 	totalPrice float64,
-	requestType, paymentID string,
+	requestType, paymentID, toRelation, toParentOwnerID, deedNumber string,
 ) (*models.TransferRequest, error) {
 	c.ensureServices()
-	return c.transferSvc.InitiateTransfer(ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName, tokenAmount, totalPrice, requestType, paymentID)
+	return c.transferSvc.InitiateTransfer(
+		ctx, transferID, landID, fromOwnerID, toOwnerID, toOwnerName,
+		tokenAmount, totalPrice, requestType, paymentID, toRelation, toParentOwnerID, deedNumber,
+	)
 }
 
-// VerifyAndTransferTokens performs final LandOperator verification and commits the token transfer between people.
+// VerifyAndTransferTokens performs final LandOperator verification and commits the token transfer,
+// updating currentOwners[] and previousOwners[] on the ledger.
 func (c *OperatorContract) VerifyAndTransferTokens(
+	ctx contractapi.TransactionContextInterface,
+	transferID, operatorAdminID, remarks string,
+) (*models.TransferRequest, error) {
+	c.ensureServices()
+	return c.transferSvc.ExecuteTokenTransfer(ctx, transferID, operatorAdminID, remarks)
+}
+
+// TransferLand is an alias for VerifyAndTransferTokens for direct transfer-land invocation clarity.
+func (c *OperatorContract) TransferLand(
 	ctx contractapi.TransactionContextInterface,
 	transferID, operatorAdminID, remarks string,
 ) (*models.TransferRequest, error) {

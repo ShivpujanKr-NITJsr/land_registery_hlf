@@ -79,45 +79,75 @@ func (s *StateService) Login(ctx context.Context, req model.LoginRequest) (*mode
 	return admin, tokenStr, nil
 }
 
-// CreateLand registers a new land asset and mints tokens via StateContract:CreateLand (StateGovMSP only).
+// CreateLand registers a new real-world land asset (with currentOwners[] hierarchy & previousOwners[] history)
+// and mints tokens via StateContract:CreateLand (StateGovMSP only).
 func (s *StateService) CreateLand(ctx context.Context, adminID string, input model.CreateLandInput) (*model.Land, error) {
 	landID := "LAND-" + uuid.NewString()[:8]
+	ccPayload := map[string]interface{}{
+		"landId":            landID,
+		"parcelNumber":      input.ParcelNumber,
+		"surveyNumber":      input.SurveyNumber,
+		"khataNumber":       input.KhataNumber,
+		"khesraNumber":      input.KhesraNumber,
+		"deedNumber":        input.DeedNumber,
+		"registryOffice":    input.RegistryOffice,
+		"landType":          input.LandType,
+		"title":             input.Title,
+		"location":          input.Location,
+		"circle":            input.Circle,
+		"district":          input.District,
+		"state":             input.State,
+		"pinCode":           input.PinCode,
+		"areaSqFt":          input.AreaSqFt,
+		"areaUnit":          input.AreaUnit,
+		"boundaries":        input.Boundaries,
+		"encumbranceStatus": input.EncumbranceStatus,
+		"documentHash":      input.DocumentHash,
+		"valuation":         input.Valuation,
+		"pricePerToken":     input.PricePerToken,
+		"totalTokens":       input.TotalTokens,
+		"ownerId":           input.OwnerID,
+		"ownerName":         input.OwnerName,
+		"currentOwners":     input.CurrentOwners,
+		"previousOwners":    input.PreviousOwners,
+	}
+	ccBytes, _ := json.Marshal(ccPayload)
+
 	land := &model.Land{
-		LandID:          landID,
-		ParcelNumber:    input.ParcelNumber,
-		SurveyNumber:    input.SurveyNumber,
-		Title:           input.Title,
-		Location:        input.Location,
-		District:        input.District,
-		State:           input.State,
-		AreaSqFt:        input.AreaSqFt,
-		Valuation:       input.Valuation,
-		PricePerToken:   input.PricePerToken,
-		TotalTokens:     input.TotalTokens,
-		AvailableTokens: input.TotalTokens,
-		TokenSymbol:     "LND-" + input.ParcelNumber,
-		OwnerID:         input.OwnerID,
-		OwnerName:       input.OwnerName,
-		Status:          "LISTED_FOR_SALE",
-		CreatedBy:       adminID,
+		LandID:            landID,
+		ParcelNumber:      input.ParcelNumber,
+		SurveyNumber:      input.SurveyNumber,
+		KhataNumber:       input.KhataNumber,
+		KhesraNumber:      input.KhesraNumber,
+		DeedNumber:        input.DeedNumber,
+		RegistryOffice:    input.RegistryOffice,
+		LandType:          input.LandType,
+		Title:             input.Title,
+		Location:          input.Location,
+		Circle:            input.Circle,
+		District:          input.District,
+		State:             input.State,
+		PinCode:           input.PinCode,
+		AreaSqFt:          input.AreaSqFt,
+		AreaUnit:          input.AreaUnit,
+		Boundaries:        input.Boundaries,
+		EncumbranceStatus: input.EncumbranceStatus,
+		DocumentHash:      input.DocumentHash,
+		Valuation:         input.Valuation,
+		PricePerToken:     input.PricePerToken,
+		TotalTokens:       input.TotalTokens,
+		AvailableTokens:   input.TotalTokens,
+		TokenSymbol:       "LND-" + input.ParcelNumber,
+		OwnerID:           input.OwnerID,
+		OwnerName:         input.OwnerName,
+		CurrentOwners:     input.CurrentOwners,
+		PreviousOwners:    input.PreviousOwners,
+		Status:            "LISTED_FOR_SALE",
+		CreatedBy:         adminID,
 	}
 
 	if s.gw.Enabled() {
-		raw, txID, err := s.gw.Submit(ctx, "StateContract:CreateLand",
-			landID,
-			input.ParcelNumber,
-			input.SurveyNumber,
-			input.Title,
-			input.Location,
-			input.District,
-			input.State,
-			strconv.FormatFloat(input.AreaSqFt, 'f', 2, 64),
-			strconv.FormatFloat(input.Valuation, 'f', 2, 64),
-			strconv.FormatFloat(input.PricePerToken, 'f', 2, 64),
-			strconv.FormatInt(input.TotalTokens, 10),
-			input.OwnerID,
-			input.OwnerName,
-		)
+		raw, txID, err := s.gw.Submit(ctx, "StateContract:CreateLand", string(ccBytes))
 		if err != nil {
 			return nil, fmt.Errorf("fabric StateContract:CreateLand failed: %w", err)
 		}
@@ -125,6 +155,7 @@ func (s *StateService) CreateLand(ctx context.Context, adminID string, input mod
 			_ = json.Unmarshal(raw, land)
 		}
 		land.TxID = txID
+		land.CreatedBy = adminID
 	}
 
 	if err := s.repo.UpsertLand(ctx, land); err != nil {
@@ -132,11 +163,15 @@ func (s *StateService) CreateLand(ctx context.Context, adminID string, input mod
 	}
 
 	if s.keydb != nil {
-		_ = s.keydb.Del(ctx, "lands:all", "land:"+land.LandID, "tokens:owner:"+land.OwnerID).Err()
+		keys := []string{"lands:all", "land:" + land.LandID, "tokens:owner:" + land.OwnerID}
+		for _, co := range land.CurrentOwners {
+			keys = append(keys, "tokens:owner:"+co.OwnerID)
+		}
+		_ = s.keydb.Del(ctx, keys...).Err()
 	}
 
-	// Notify customer-service cache sync if Fabric event listener isn't active
-	log.Printf("[FLOW] [STATE] POST /api/v1/lands -> Created land %s (%s) with %d tokens for %s | Tx=%s", land.LandID, land.TokenSymbol, land.TotalTokens, land.OwnerID, land.TxID)
+	log.Printf("[FLOW] [STATE] POST /api/v1/lands -> Created land %s (%s) with %d tokens across %d co-owner(s) | Tx=%s",
+		land.LandID, land.TokenSymbol, land.TotalTokens, len(land.CurrentOwners), land.TxID)
 	s.notifyCustomerSync(ctx, "LandCreated", land)
 	return land, nil
 }
@@ -181,6 +216,9 @@ func (s *StateService) InitiateTransferFromCustomer(ctx context.Context, tr mode
 			strconv.FormatFloat(tr.TotalPrice, 'f', 2, 64),
 			tr.RequestType,
 			tr.PaymentID,
+			tr.ToRelation,
+			tr.ToParentOwnerID,
+			tr.DeedNumber,
 		)
 		if err != nil {
 			return nil, fmt.Errorf("fabric StateContract:InitiateTransfer failed: %w", err)

@@ -58,13 +58,23 @@ func (l *FabricEventListener) handleEvent(ctx context.Context, eventName string,
 	switch eventName {
 	case "LandCreated":
 		var body struct {
-			Land  model.Land      `json:"land"`
-			Token model.LandToken `json:"token"`
+			Land   model.Land        `json:"land"`
+			Token  model.LandToken   `json:"token"`
+			Tokens []model.LandToken `json:"tokens"`
 		}
 		if err := json.Unmarshal(payload, &body); err == nil {
 			_ = l.repo.UpsertLand(ctx, &body.Land)
-			_ = l.repo.UpsertToken(ctx, &body.Token)
-			_ = l.keydb.Delete(ctx, "lands:all", "land:"+body.Land.LandID, "tokens:owner:"+body.Token.OwnerID)
+			keys := []string{"lands:all", "land:" + body.Land.LandID}
+			if len(body.Tokens) > 0 {
+				for i := range body.Tokens {
+					_ = l.repo.UpsertToken(ctx, &body.Tokens[i])
+					keys = append(keys, "tokens:owner:"+body.Tokens[i].OwnerID)
+				}
+			} else if body.Token.TokenID != "" {
+				_ = l.repo.UpsertToken(ctx, &body.Token)
+				keys = append(keys, "tokens:owner:"+body.Token.OwnerID)
+			}
+			_ = l.keydb.Delete(ctx, keys...)
 		}
 	case "LandListed":
 		var body struct {

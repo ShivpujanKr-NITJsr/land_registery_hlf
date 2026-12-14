@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
@@ -10,7 +11,7 @@ import (
 	"github.com/land-registry/chaincode/utils"
 )
 
-// LandService encapsulates land asset creation, tokenization, listing, and queries on CouchDB.
+// LandService encapsulates land asset creation, tokenization, ownership hierarchy, listing, and queries on CouchDB.
 type LandService struct{}
 
 // NewLandService creates a new LandService instance.
@@ -18,51 +19,45 @@ func NewLandService() *LandService {
 	return &LandService{}
 }
 
-// CreateLandAndMintTokens registers a new land asset and mints its total supply of land tokens.
-// Land creation is strictly restricted to StateGovMSP.
+// CreateLandAndMintTokens registers a real-world land asset with co-owner hierarchy and historical owners,
+// minting LandToken balances for every owner in currentOwners[]. Restricted strictly to StateGovMSP.
 func (s *LandService) CreateLandAndMintTokens(
 	ctx contractapi.TransactionContextInterface,
-	landID, parcelNumber, surveyNumber, title, location, district, state string,
-	areaSqFt, valuation, pricePerToken float64,
-	totalTokens int64,
-	ownerID, ownerName string,
+	input models.CreateLandInput,
 ) (*models.Land, error) {
 	if err := RequireStateGovMSP(ctx); err != nil {
 		return nil, err
 	}
 
-	if err := utils.RequireNonEmpty("landId", landID); err != nil {
+	if err := utils.RequireNonEmpty("landId", input.LandID); err != nil {
 		return nil, err
 	}
-	if err := utils.RequireNonEmpty("parcelNumber", parcelNumber); err != nil {
+	if err := utils.RequireNonEmpty("parcelNumber", input.ParcelNumber); err != nil {
 		return nil, err
 	}
-	if err := utils.RequireNonEmpty("location", location); err != nil {
+	if err := utils.RequireNonEmpty("location", input.Location); err != nil {
 		return nil, err
 	}
-	if err := utils.RequireNonEmpty("ownerId", ownerID); err != nil {
+	if err := utils.RequirePositiveFloat64("areaSqFt", input.AreaSqFt); err != nil {
 		return nil, err
 	}
-	if err := utils.RequirePositiveFloat64("areaSqFt", areaSqFt); err != nil {
+	if err := utils.RequirePositiveFloat64("valuation", input.Valuation); err != nil {
 		return nil, err
 	}
-	if err := utils.RequirePositiveFloat64("valuation", valuation); err != nil {
+	if err := utils.RequirePositiveFloat64("pricePerToken", input.PricePerToken); err != nil {
 		return nil, err
 	}
-	if err := utils.RequirePositiveFloat64("pricePerToken", pricePerToken); err != nil {
-		return nil, err
-	}
-	if err := utils.RequirePositiveInt64("totalTokens", totalTokens); err != nil {
+	if err := utils.RequirePositiveInt64("totalTokens", input.TotalTokens); err != nil {
 		return nil, err
 	}
 
-	landKey := utils.LandKey(landID)
+	landKey := utils.LandKey(input.LandID)
 	existing, err := ctx.GetStub().GetState(landKey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read state for land %s: %w", landID, err)
+		return nil, fmt.Errorf("failed to read state for land %s: %w", input.LandID, err)
 	}
 	if existing != nil {
-		return nil, fmt.Errorf("land %s already exists", landID)
+		return nil, fmt.Errorf("land %s already exists", input.LandID)
 	}
 
 	now, err := utils.GetTxTimestampRFC3339(ctx)
@@ -70,37 +65,141 @@ func (s *LandService) CreateLandAndMintTokens(
 		return nil, err
 	}
 
-	if strings.TrimSpace(title) == "" {
-		title = fmt.Sprintf("Parcel %s", parcelNumber)
+	title := strings.TrimSpace(input.Title)
+	if title == "" {
+		title = fmt.Sprintf("Parcel %s", input.ParcelNumber)
 	}
-	if strings.TrimSpace(ownerName) == "" {
-		ownerName = ownerID
+	areaUnit := strings.TrimSpace(input.AreaUnit)
+	if areaUnit == "" {
+		areaUnit = "SQ_FT"
+	}
+	landType := strings.TrimSpace(input.LandType)
+	if landType == "" {
+		landType = "RESIDENTIAL"
+	}
+	encumbrance := strings.TrimSpace(input.EncumbranceStatus)
+	if encumbrance == "" {
+		encumbrance = "CLEAR"
 	}
 
-	tokenSymbol := fmt.Sprintf("LND-%s", strings.ToUpper(strings.ReplaceAll(parcelNumber, " ", "")))
+	// Build CurrentOwners[] hierarchy
+	currentOwners := make([]models.CurrentOwnerShare, 0)
+	if len(input.CurrentOwners) == 0 {
+		if err := utils.RequireNonEmpty("ownerId", input.OwnerID); err != nil {
+			return nil, err
+		}
+		ownerName := strings.TrimSpace(input.OwnerName)
+		if ownerName == "" {
+			ownerName = input.OwnerID
+		}
+		currentOwners = append(currentOwners, models.CurrentOwnerShare{
+			OwnerID:      input.OwnerID,
+			OwnerName:    ownerName,
+			Relation:     "SELF",
+			Tokens:       input.TotalTokens,
+			SharePercent: 100.0,
+			DeedNumber:   input.DeedNumber,
+			AcquiredAt:   now,
+		})
+	} else {
+		var sumTokens int64
+		seen := make(map[string]bool)
+		for _, co := range input.CurrentOwners {
+			if err := utils.RequireNonEmpty("currentOwner.ownerId", co.OwnerID); err != nil {
+				return nil, err
+			}
+			if seen[co.OwnerID] {
+				return nil, fmt.Errorf("duplicate ownerId %q in currentOwners", co.OwnerID)
+			}
+			seen[co.OwnerID] = true
+			if err := utils.RequirePositiveInt64("currentOwner.tokens", co.Tokens); err != nil {
+				return nil, err
+			}
+			sumTokens += co.Tokens
+
+			name := strings.TrimSpace(co.OwnerName)
+			if name == "" {
+				name = co.OwnerID
+			}
+			rel := strings.TrimSpace(co.Relation)
+			if rel == "" {
+				rel = "JOINT_HOLDER"
+			}
+			acq := strings.TrimSpace(co.AcquiredAt)
+			if acq == "" {
+				acq = now
+			}
+			deed := strings.TrimSpace(co.DeedNumber)
+			if deed == "" {
+				deed = input.DeedNumber
+			}
+			pct := math.Round((float64(co.Tokens)*100.0/float64(input.TotalTokens))*100) / 100
+			currentOwners = append(currentOwners, models.CurrentOwnerShare{
+				OwnerID:       co.OwnerID,
+				OwnerName:     name,
+				Relation:      rel,
+				ParentOwnerID: co.ParentOwnerID,
+				Tokens:        co.Tokens,
+				SharePercent:  pct,
+				DeedNumber:    deed,
+				AcquiredAt:    acq,
+			})
+		}
+		if sumTokens != input.TotalTokens {
+			return nil, fmt.Errorf("sum of currentOwners tokens (%d) must equal totalTokens (%d)", sumTokens, input.TotalTokens)
+		}
+	}
+
+	// Pick primary owner (highest token share)
+	primaryOwner := currentOwners[0]
+	for _, co := range currentOwners {
+		if co.Tokens > primaryOwner.Tokens {
+			primaryOwner = co
+		}
+	}
+
+	previousOwners := input.PreviousOwners
+	if previousOwners == nil {
+		previousOwners = []models.OwnershipHistoryRecord{}
+	}
+
+	tokenSymbol := fmt.Sprintf("LND-%s", strings.ToUpper(strings.ReplaceAll(input.ParcelNumber, " ", "")))
 	land := &models.Land{
-		DocType:         utils.DocTypeLand,
-		LandID:          landID,
-		ParcelNumber:    parcelNumber,
-		SurveyNumber:    surveyNumber,
-		Title:           title,
-		Location:        location,
-		District:        district,
-		State:           state,
-		AreaSqFt:        areaSqFt,
-		Valuation:       valuation,
-		PricePerToken:   pricePerToken,
-		TotalTokens:     totalTokens,
-		AvailableTokens: totalTokens,
-		TokenSymbol:     tokenSymbol,
-		OwnerID:         ownerID,
-		OwnerName:       ownerName,
-		Status:          utils.LandStatusListed,
-		CreatedByOrg:    utils.StateGovMSP,
-		VerifiedByState: true,
-		VerifiedByOp:    false,
-		CreatedAt:       now,
-		UpdatedAt:       now,
+		DocType:           utils.DocTypeLand,
+		LandID:            input.LandID,
+		ParcelNumber:      input.ParcelNumber,
+		SurveyNumber:      input.SurveyNumber,
+		KhataNumber:       input.KhataNumber,
+		KhesraNumber:      input.KhesraNumber,
+		DeedNumber:        input.DeedNumber,
+		RegistryOffice:    input.RegistryOffice,
+		LandType:          landType,
+		Title:             title,
+		Location:          input.Location,
+		Circle:            input.Circle,
+		District:          input.District,
+		State:             input.State,
+		PinCode:           input.PinCode,
+		AreaSqFt:          input.AreaSqFt,
+		AreaUnit:          areaUnit,
+		Boundaries:        input.Boundaries,
+		EncumbranceStatus: encumbrance,
+		DocumentHash:      input.DocumentHash,
+		Valuation:         input.Valuation,
+		PricePerToken:     input.PricePerToken,
+		TotalTokens:       input.TotalTokens,
+		AvailableTokens:   input.TotalTokens,
+		TokenSymbol:       tokenSymbol,
+		OwnerID:           primaryOwner.OwnerID,
+		OwnerName:         primaryOwner.OwnerName,
+		CurrentOwners:     currentOwners,
+		PreviousOwners:    previousOwners,
+		Status:            utils.LandStatusListed,
+		CreatedByOrg:      utils.StateGovMSP,
+		VerifiedByState:   true,
+		VerifiedByOp:      false,
+		CreatedAt:         now,
+		UpdatedAt:         now,
 	}
 
 	landBytes, err := json.Marshal(land)
@@ -111,32 +210,37 @@ func (s *LandService) CreateLandAndMintTokens(
 		return nil, fmt.Errorf("failed to store land: %w", err)
 	}
 
-	tokenKey := utils.TokenKey(landID, ownerID)
-	token := &models.LandToken{
-		DocType:       utils.DocTypeLandToken,
-		TokenID:       tokenKey,
-		LandID:        landID,
-		TokenSymbol:   tokenSymbol,
-		OwnerID:       ownerID,
-		OwnerName:     ownerName,
-		Balance:       totalTokens,
-		LockedBalance: 0,
-		Status:        utils.TokenStatusActive,
-		UpdatedAt:     now,
-	}
-
-	tokenBytes, err := json.Marshal(token)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal initial land token: %w", err)
-	}
-	if err := ctx.GetStub().PutState(tokenKey, tokenBytes); err != nil {
-		return nil, fmt.Errorf("failed to store initial land token: %w", err)
+	// Mint LandToken balances for every current owner in the hierarchy
+	mintedTokens := make([]*models.LandToken, 0, len(currentOwners))
+	for _, co := range currentOwners {
+		tokenKey := utils.TokenKey(input.LandID, co.OwnerID)
+		token := &models.LandToken{
+			DocType:       utils.DocTypeLandToken,
+			TokenID:       tokenKey,
+			LandID:        input.LandID,
+			TokenSymbol:   tokenSymbol,
+			OwnerID:       co.OwnerID,
+			OwnerName:     co.OwnerName,
+			Balance:       co.Tokens,
+			LockedBalance: 0,
+			Status:        utils.TokenStatusActive,
+			UpdatedAt:     now,
+		}
+		tokenBytes, err := json.Marshal(token)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal land token: %w", err)
+		}
+		if err := ctx.GetStub().PutState(tokenKey, tokenBytes); err != nil {
+			return nil, fmt.Errorf("failed to store land token: %w", err)
+		}
+		mintedTokens = append(mintedTokens, token)
 	}
 
 	eventPayload, _ := json.Marshal(map[string]interface{}{
-		"land":  land,
-		"token": token,
-		"txId":  ctx.GetStub().GetTxID(),
+		"land":   land,
+		"token":  mintedTokens[0],
+		"tokens": mintedTokens,
+		"txId":   ctx.GetStub().GetTxID(),
 	})
 	if err := ctx.GetStub().SetEvent(utils.EventLandCreated, eventPayload); err != nil {
 		return nil, fmt.Errorf("failed to emit %s event: %w", utils.EventLandCreated, err)
@@ -290,6 +394,12 @@ func (s *LandService) GetLand(ctx contractapi.TransactionContextInterface, landI
 	if err := json.Unmarshal(data, &land); err != nil {
 		return nil, err
 	}
+	if land.CurrentOwners == nil {
+		land.CurrentOwners = []models.CurrentOwnerShare{}
+	}
+	if land.PreviousOwners == nil {
+		land.PreviousOwners = []models.OwnershipHistoryRecord{}
+	}
 	return &land, nil
 }
 
@@ -327,6 +437,12 @@ func (s *LandService) QueryAllLands(ctx contractapi.TransactionContextInterface)
 		var land models.Land
 		if err := json.Unmarshal(resp.Value, &land); err != nil {
 			return nil, err
+		}
+		if land.CurrentOwners == nil {
+			land.CurrentOwners = []models.CurrentOwnerShare{}
+		}
+		if land.PreviousOwners == nil {
+			land.PreviousOwners = []models.OwnershipHistoryRecord{}
 		}
 		lands = append(lands, &land)
 	}

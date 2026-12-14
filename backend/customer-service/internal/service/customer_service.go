@@ -227,16 +227,19 @@ func (s *CustomerService) InitiateTransfer(ctx context.Context, customerID, cust
 	}
 
 	transfer := &model.TransferRequest{
-		TransferID:    "TRF-" + uuid.NewString()[:8],
-		LandID:        input.LandID,
-		FromOwnerID:   fromOwnerID,
-		ToOwnerID:     toOwnerID,
-		ToOwnerName:   toOwnerName,
-		TokenAmount:   input.TokenAmount,
-		TotalPrice:    float64(input.TokenAmount) * land.PricePerToken,
-		RequestType:   input.RequestType,
-		Status:        "INITIATED",
-		PaymentStatus: "HELD",
+		TransferID:      "TRF-" + uuid.NewString()[:8],
+		LandID:          input.LandID,
+		FromOwnerID:     fromOwnerID,
+		ToOwnerID:       toOwnerID,
+		ToOwnerName:     toOwnerName,
+		ToRelation:      input.ToRelation,
+		ToParentOwnerID: input.ToParentOwnerID,
+		DeedNumber:      input.DeedNumber,
+		TokenAmount:     input.TokenAmount,
+		TotalPrice:      float64(input.TokenAmount) * land.PricePerToken,
+		RequestType:     input.RequestType,
+		Status:          "INITIATED",
+		PaymentStatus:   "HELD",
 	}
 
 	// 1. Hold buyer funds in payment-service escrow before submitting to blockchain
@@ -427,7 +430,20 @@ func (s *CustomerService) SyncFromInternalEvent(ctx context.Context, eventType s
 		if err := s.repo.UpsertLand(ctx, &land); err != nil {
 			return err
 		}
-		_ = s.keydb.Delete(ctx, "lands:all", "land:"+land.LandID)
+		keys := []string{"lands:all", "land:" + land.LandID}
+		for _, co := range land.CurrentOwners {
+			_ = s.repo.UpsertToken(ctx, &model.LandToken{
+				TokenID:     "TOKEN_" + land.LandID + "_" + co.OwnerID,
+				LandID:      land.LandID,
+				TokenSymbol: land.TokenSymbol,
+				OwnerID:     co.OwnerID,
+				OwnerName:   co.OwnerName,
+				Balance:     co.Tokens,
+				Status:      "ACTIVE",
+			})
+			keys = append(keys, "tokens:owner:"+co.OwnerID)
+		}
+		_ = s.keydb.Delete(ctx, keys...)
 	case "TokenUpdated":
 		var tok model.LandToken
 		if err := json.Unmarshal(rawPayload, &tok); err != nil {

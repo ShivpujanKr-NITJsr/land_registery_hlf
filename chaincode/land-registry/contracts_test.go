@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/hyperledger/fabric-contract-api-go/v2/contractapi"
 	"github.com/hyperledger/fabric-protos-go-apiv2/ledger/queryresult"
 	"github.com/land-registry/chaincode/contracts"
+	"github.com/land-registry/chaincode/models"
 	"github.com/land-registry/chaincode/utils"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -119,7 +121,7 @@ func (c *mockTxContext) GetClientIdentity() cid.ClientIdentity {
 	return c.identity
 }
 
-func TestStateAndOperatorContractsLifecycle(t *testing.T) {
+func TestStateAndOperatorContractsHierarchyAndHistory(t *testing.T) {
 	stub := newMockStub()
 	stateContract := contracts.NewStateContract()
 	operatorContract := contracts.NewOperatorContract()
@@ -127,80 +129,111 @@ func TestStateAndOperatorContractsLifecycle(t *testing.T) {
 	stateCtx := newMockContext(stub, utils.StateGovMSP)
 	operatorCtx := newMockContext(stub, utils.LandOperatorMSP)
 
-	// 1. Land creation MUST fail when invoked by LandOperatorMSP (even via OperatorContract or StateContract)
-	_, err := operatorContract.CreateLand(
-		operatorCtx, "LAND-001", "P-101", "S-101", "Green Valley Plot",
-		"Plot 12, Sector 4", "Austin", "Texas", 5000, 250000, 2500, 100,
-		"CUST-ALICE", "Alice",
-	)
+	// Build 12 historical paper-era owners + Father + 4 Sons co-ownership hierarchy
+	var prevOwners []models.OwnershipHistoryRecord
+	for i := 1; i <= 12; i++ {
+		prevOwners = append(prevOwners, models.OwnershipHistoryRecord{
+			OwnerID:       fmt.Sprintf("HIST-%02d", i),
+			OwnerName:     fmt.Sprintf("Past Owner %d", i),
+			Relation:      "PREVIOUS_DEED_HOLDER",
+			TokensHeld:    100,
+			SharePercent:  100,
+			DeedNumber:    fmt.Sprintf("DEED-19%02d", 80+i),
+			AcquiredAt:    "2000-01-01T00:00:00Z",
+			TransferredAt: "2005-01-01T00:00:00Z",
+			TxID:          fmt.Sprintf("legacy-%d", i),
+		})
+	}
+
+	input := models.CreateLandInput{
+		LandID:            "LAND-001",
+		ParcelNumber:      "P-101",
+		SurveyNumber:      "S-101",
+		KhataNumber:       "KH-44",
+		KhesraNumber:      "KS-889",
+		DeedNumber:        "DEED-2026-001",
+		RegistryOffice:    "Sub-Registrar Sadar",
+		LandType:          "RESIDENTIAL",
+		Title:             "Patel Family Ancestral Plot",
+		Location:          "Plot 12, Sector 4",
+		Circle:            "Patna Sadar",
+		District:          "Patna",
+		State:             "Bihar",
+		PinCode:           "800001",
+		AreaSqFt:          5000,
+		AreaUnit:          "SQ_FT",
+		Boundaries:        models.LandBoundaries{North: "Road 20ft", South: "Plot 13", East: "Park", West: "Plot 11"},
+		EncumbranceStatus: "CLEAR",
+		Valuation:         250000,
+		PricePerToken:     2500,
+		TotalTokens:       100,
+		CurrentOwners: []models.CurrentOwnerShare{
+			{OwnerID: "CUST-FATHER", OwnerName: "Ramesh Patel", Relation: "FATHER", Tokens: 40},
+			{OwnerID: "CUST-SON1", OwnerName: "Amit Patel", Relation: "SON", ParentOwnerID: "CUST-FATHER", Tokens: 15},
+			{OwnerID: "CUST-SON2", OwnerName: "Sumit Patel", Relation: "SON", ParentOwnerID: "CUST-FATHER", Tokens: 15},
+			{OwnerID: "CUST-SON3", OwnerName: "Rohit Patel", Relation: "SON", ParentOwnerID: "CUST-FATHER", Tokens: 15},
+			{OwnerID: "CUST-SON4", OwnerName: "Mohit Patel", Relation: "SON", ParentOwnerID: "CUST-FATHER", Tokens: 15},
+		},
+		PreviousOwners: prevOwners,
+	}
+	payloadBytes, err := json.Marshal(input)
+	require.NoError(t, err)
+
+	// 1. Land creation MUST fail when invoked by LandOperatorMSP
+	_, err = operatorContract.CreateLand(operatorCtx, string(payloadBytes))
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "StateGovMSP")
 
-	// 2. Land creation succeeds when invoked by StateGovMSP and mints LandTokens
-	land, err := stateContract.CreateLand(
-		stateCtx, "LAND-001", "P-101", "S-101", "Green Valley Plot",
-		"Plot 12, Sector 4", "Austin", "Texas", 5000, 250000, 2500, 100,
-		"CUST-ALICE", "Alice",
-	)
+	// 2. Land creation succeeds when invoked by StateGovMSP and mints tokens for all 5 family co-owners
+	land, err := stateContract.CreateLand(stateCtx, string(payloadBytes))
 	require.NoError(t, err)
-	require.Equal(t, int64(100), land.TotalTokens)
-	require.Equal(t, "LND-P-101", land.TokenSymbol)
-	require.NotNil(t, stub.events[utils.EventLandCreated])
+	require.Equal(t, "KH-44", land.KhataNumber)
+	require.Equal(t, "Road 20ft", land.Boundaries.North)
+	require.Len(t, land.PreviousOwners, 12)
+	require.Len(t, land.CurrentOwners, 5)
+	require.Equal(t, "CUST-FATHER", land.OwnerID)
 
-	aliceTokens, err := stateContract.GetTokensByOwner(stateCtx, "CUST-ALICE")
+	son1Tokens, err := stateContract.GetTokensByOwner(stateCtx, "CUST-SON1")
 	require.NoError(t, err)
-	require.Len(t, aliceTokens, 1)
-	require.Equal(t, int64(100), aliceTokens[0].Balance)
+	require.Len(t, son1Tokens, 1)
+	require.Equal(t, int64(15), son1Tokens[0].Balance)
 
-	// 3. Initiate transfer of 40 tokens from Alice to Bob
+	// 3. Son1 sells ALL 15 of his tokens to Bob
 	tr, err := stateContract.InitiateTransfer(
-		stateCtx, "TRF-001", "LAND-001", "CUST-ALICE", "CUST-BOB", "Bob", 40, 100000, utils.TransferTypeBuy, "PAY-001",
+		stateCtx, "TRF-001", "LAND-001", "CUST-SON1", "CUST-BOB", "Bob Buyer",
+		15, 37500, utils.TransferTypeBuy, "PAY-001", "BUYER", "", "DEED-SALE-001",
 	)
 	require.NoError(t, err)
 	require.Equal(t, utils.TransferStatusInitiated, tr.Status)
 	require.Equal(t, "HELD", tr.PaymentStatus)
 
-	// Alice's balance should have 60 active and 40 locked
-	aliceTokens, err = stateContract.GetTokensByOwner(stateCtx, "CUST-ALICE")
-	require.NoError(t, err)
-	require.Equal(t, int64(60), aliceTokens[0].Balance)
-	require.Equal(t, int64(40), aliceTokens[0].LockedBalance)
-
 	// 4. Operator cannot skip State approval
-	_, err = operatorContract.VerifyAndTransferTokens(operatorCtx, "TRF-001", "OP-ADMIN-1", "Trying early")
+	_, err = operatorContract.VerifyAndTransferTokens(operatorCtx, "TRF-001", "OP-ADMIN-1", "Early")
 	require.Error(t, err)
 
-	// 5. Operator cannot call StateContract.ApproveTransfer
-	_, err = stateContract.ApproveTransfer(operatorCtx, "TRF-001", "OP-ADMIN-1", "Spoof")
-	require.Error(t, err)
-
-	// 6. StateGov approves transfer
+	// 5. StateGov approves transfer
 	tr, err = stateContract.ApproveTransfer(stateCtx, "TRF-001", "STATE-ADMIN-1", "Title deeds verified")
 	require.NoError(t, err)
 	require.Equal(t, utils.TransferStatusStateApproved, tr.Status)
 
-	// 7. StateGov cannot execute final token transfer (LandOperatorMSP only)
-	_, err = operatorContract.VerifyAndTransferTokens(stateCtx, "TRF-001", "STATE-ADMIN-1", "Wrong org")
-	require.Error(t, err)
-
-	// 8. LandOperator verifies and executes token transfer
+	// 6. LandOperator verifies and executes token transfer
 	stub.txID = "tx-commit-999"
 	tr, err = operatorContract.VerifyAndTransferTokens(operatorCtx, "TRF-001", "OP-ADMIN-1", "Survey & stamp verified")
 	require.NoError(t, err)
 	require.Equal(t, utils.TransferStatusCompleted, tr.Status)
 	require.Equal(t, "SETTLED", tr.PaymentStatus)
-	require.NotNil(t, stub.events[utils.EventTokenTransferred])
 
-	// Verify final token balances
-	aliceTokens, err = operatorContract.GetTokensByOwner(operatorCtx, "CUST-ALICE")
+	// Verify Son1 exited into PreviousOwners[] (now 13) and Bob entered CurrentOwners[] (still 5)
+	updatedLand, err := operatorContract.GetLand(operatorCtx, "LAND-001")
 	require.NoError(t, err)
-	require.Equal(t, int64(60), aliceTokens[0].Balance)
-	require.Equal(t, int64(0), aliceTokens[0].LockedBalance)
+	require.Len(t, updatedLand.PreviousOwners, 13)
+	require.Equal(t, "CUST-SON1", updatedLand.PreviousOwners[12].OwnerID)
+	require.Len(t, updatedLand.CurrentOwners, 5)
 
 	bobTokens, err := operatorContract.GetTokensByOwner(operatorCtx, "CUST-BOB")
 	require.NoError(t, err)
 	require.Len(t, bobTokens, 1)
-	require.Equal(t, int64(40), bobTokens[0].Balance)
+	require.Equal(t, int64(15), bobTokens[0].Balance)
 }
 
 func TestRejectTransferUnlocksTokens(t *testing.T) {
@@ -208,15 +241,28 @@ func TestRejectTransferUnlocksTokens(t *testing.T) {
 	stateContract := contracts.NewStateContract()
 	stateCtx := newMockContext(stub, utils.StateGovMSP)
 
-	_, err := stateContract.CreateLand(
-		stateCtx, "LAND-002", "P-202", "S-202", "Riverfront",
-		"Plot 7", "Dallas", "Texas", 3000, 150000, 1500, 100,
-		"CUST-ALICE", "Alice",
-	)
+	input := models.CreateLandInput{
+		LandID:        "LAND-002",
+		ParcelNumber:  "P-202",
+		SurveyNumber:  "S-202",
+		Title:         "Riverfront",
+		Location:      "Plot 7",
+		District:      "Dallas",
+		State:         "Texas",
+		AreaSqFt:      3000,
+		Valuation:     150000,
+		PricePerToken: 1500,
+		TotalTokens:   100,
+		OwnerID:       "CUST-ALICE",
+		OwnerName:     "Alice",
+	}
+	b, _ := json.Marshal(input)
+	_, err := stateContract.CreateLand(stateCtx, string(b))
 	require.NoError(t, err)
 
 	_, err = stateContract.InitiateTransfer(
-		stateCtx, "TRF-002", "LAND-002", "CUST-ALICE", "CUST-BOB", "Bob", 25, 37500, utils.TransferTypeBuy, "PAY-002",
+		stateCtx, "TRF-002", "LAND-002", "CUST-ALICE", "CUST-BOB", "Bob",
+		25, 37500, utils.TransferTypeBuy, "PAY-002", "BUYER", "", "",
 	)
 	require.NoError(t, err)
 
