@@ -191,13 +191,13 @@ export const OperatorAdminPortal: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title"><ShieldCheck size={20} /> Land Operator Portal (LandOperatorMSP)</h2>
-            <p className="muted">{admin.username} · License {admin.licenseNo} · Executes Final Token Transfer on Fabric</p>
+            <h2 className="card-title"><ShieldCheck size={20} /> Land Registrar Portal</h2>
+            <p className="muted">{admin.username} · License {admin.licenseNo} · Final Property Verification &amp; Title Transfer</p>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-outline" disabled={isBusy} onClick={handleTestCreateGuard}>
               {busyAction === 'guard' ? <Loader2 size={15} className="spin" /> : <AlertTriangle size={15} />}
-              {busyAction === 'guard' ? 'Testing Guard...' : 'Test State-Only Create Guard'}
+              {busyAction === 'guard' ? 'Verifying Rule...' : 'Verify State-Only Registration Rule'}
             </button>
             <button className="btn btn-outline" disabled={loading || isBusy} onClick={() => loadData()}>
               <RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh
@@ -211,19 +211,19 @@ export const OperatorAdminPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">State-Approved Transfers Queue (OperatorContract:VerifyAndTransferTokens)</h3>
+          <h3 className="card-title">State-Approved Transfers Queue (Ready for Final Title Transfer)</h3>
         </div>
         {transfers.length === 0 ? (
-          <p className="muted">No state-approved transfers in Operator queue yet.</p>
+          <p className="muted">No state-approved transfers in Registrar queue yet.</p>
         ) : (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Transfer ID</th>
+                  <th>Request ID</th>
                   <th>Land ID</th>
-                  <th>From → To</th>
-                  <th>Tokens</th>
+                  <th>Seller → Buyer</th>
+                  <th>Shares</th>
                   <th>State Approved By</th>
                   <th>Status</th>
                   <th>Action</th>
@@ -247,7 +247,7 @@ export const OperatorAdminPortal: React.FC = () => {
                         <div style={{ display: 'flex', gap: 8 }}>
                           <button className="btn btn-emerald" disabled={isBusy} onClick={() => handleExecute(tr.transferId)}>
                             {busyAction === `execute:${tr.transferId}` ? <Loader2 size={14} className="spin" /> : <CheckCheck size={14} />}
-                            {busyAction === `execute:${tr.transferId}` ? 'Committing...' : 'Verify & Transfer Tokens'}
+                            {busyAction === `execute:${tr.transferId}` ? 'Completing...' : 'Verify & Complete Transfer'}
                           </button>
                           <button className="btn btn-rose" disabled={isBusy} onClick={() => handleReject(tr.transferId)}>
                             {busyAction === `reject:${tr.transferId}` ? <Loader2 size={14} className="spin" /> : <XCircle size={14} />}
@@ -268,7 +268,7 @@ export const OperatorAdminPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title"><Activity size={18} /> Committed Fabric Chaincode Events (Go Event Listener)</h3>
+          <h3 className="card-title"><Activity size={18} /> Official Registry Audit Log</h3>
         </div>
         {events.length === 0 ? (
           <p className="muted">Waiting for Hyperledger Fabric block commit events...</p>

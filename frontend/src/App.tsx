@@ -22,7 +22,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <h1>TerraChain Land Registry</h1>
-            <p>Hyperledger Fabric · 2 Orgs (StateGovMSP & LandOperatorMSP) · CouchDB · 4 MariaDBs · KeyDB</p>
+            <p>Verified Digital Land Registry · Dual Government Approval · Protected Buyer Escrow</p>
           </div>
         </div>
 
@@ -31,26 +31,26 @@ export const App: React.FC = () => {
             className={`role-tab ${tab === 'customer' ? 'active' : ''}`}
             onClick={() => setTab('customer')}
           >
-            <User size={16} /> Customer Portal
+            <User size={16} /> Buyer &amp; Seller Portal
           </button>
           <button
             className={`role-tab ${tab === 'state' ? 'active' : ''}`}
             onClick={() => setTab('state')}
           >
-            <Landmark size={16} /> State Govt Admin
+            <Landmark size={16} /> State Govt Registry
           </button>
           <button
             className={`role-tab ${tab === 'operator' ? 'active' : ''}`}
             onClick={() => setTab('operator')}
           >
-            <ShieldCheck size={16} /> Land Operator Admin
+            <ShieldCheck size={16} /> Land Registrar
           </button>
           <button
             className="role-tab"
             onClick={() => setShowFlow(true)}
-            title="View full system & HLF flow debugger guide"
+            title="View step-by-step property purchase and approval guide"
           >
-            <Terminal size={16} /> Flow & HLF Guide
+            <Terminal size={16} /> How It Works
           </button>
         </nav>
       </header>

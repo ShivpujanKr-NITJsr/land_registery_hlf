@@ -59,7 +59,7 @@ export const LandDetailsModal: React.FC<Props> = ({ land, onClose }) => {
             <p className="muted"><strong>South:</strong> {land.boundaries?.south || '—'}</p>
             <p className="muted"><strong>East:</strong> {land.boundaries?.east || '—'}</p>
             <p className="muted"><strong>West:</strong> {land.boundaries?.west || '—'}</p>
-            <p className="muted">Total Supply: <strong>{land.totalTokens}</strong> tokens (${land.pricePerToken}/token)</p>
+            <p className="muted">Total Ownership Shares: <strong>{land.totalTokens} shares</strong> (${land.pricePerToken.toLocaleString()}/share)</p>
           </div>
         </div>
 
@@ -81,7 +81,7 @@ export const LandDetailsModal: React.FC<Props> = ({ land, onClose }) => {
                         <span className="badge badge-violet">{root.relation}</span>
                       </div>
                       <div>
-                        <strong>{root.tokens} tokens</strong> ({root.sharePercent ?? ((root.tokens * 100) / land.totalTokens).toFixed(2)}%)
+                        <strong>{root.tokens} shares</strong> ({root.sharePercent ?? ((root.tokens * 100) / land.totalTokens).toFixed(2)}%)
                       </div>
                     </div>
                     {heirs.length > 0 && (
@@ -95,7 +95,7 @@ export const LandDetailsModal: React.FC<Props> = ({ land, onClose }) => {
                               <span className="muted" style={{ marginLeft: 6, fontSize: '0.75rem' }}>under {root.ownerName}</span>
                             </div>
                             <div>
-                              <strong>{child.tokens} tokens</strong> ({child.sharePercent ?? ((child.tokens * 100) / land.totalTokens).toFixed(2)}%)
+                              <strong>{child.tokens} shares</strong> ({child.sharePercent ?? ((child.tokens * 100) / land.totalTokens).toFixed(2)}%)
                             </div>
                           </div>
                         ))}
@@ -113,7 +113,7 @@ export const LandDetailsModal: React.FC<Props> = ({ land, onClose }) => {
             <h4 className="card-title" style={{ fontSize: '0.95rem' }}><History size={16} /> Previous Owners History ({previousOwners.length})</h4>
           </div>
           {previousOwners.length === 0 ? (
-            <p className="muted">No previous owners recorded yet (first registration on blockchain).</p>
+            <p className="muted">No previous owners recorded yet (newly registered property).</p>
           ) : (
             <div className="table-wrap">
               <table>
@@ -122,10 +122,10 @@ export const LandDetailsModal: React.FC<Props> = ({ land, onClose }) => {
                     <th>#</th>
                     <th>Owner</th>
                     <th>Relation</th>
-                    <th>Tokens Held</th>
+                    <th>Shares Held</th>
                     <th>Deed #</th>
                     <th>Transferred At</th>
-                    <th>Tx ID</th>
+                    <th>Receipt #</th>
                   </tr>
                 </thead>
                 <tbody>

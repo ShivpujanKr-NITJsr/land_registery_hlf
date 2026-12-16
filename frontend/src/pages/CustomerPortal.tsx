@@ -129,8 +129,8 @@ export const CustomerPortal: React.FC = () => {
     const qty = buyAmounts[land.landId] || 10;
     await runAction(
       `buy:${land.landId}`,
-      `Processing BUY (${qty} tokens)...`,
-      'Holding funds in Escrow & submitting proposal to Hyperledger Fabric',
+      `Submitting Land Purchase (${qty} shares)...`,
+      'Securing your payment in Escrow & sending request for government verification',
       async () => {
         const tr = await customerApi.initiateTransfer(token, {
           landId: land.landId,
@@ -140,8 +140,8 @@ export const CustomerPortal: React.FC = () => {
         });
         await loadData();
         return {
-          title: `BUY Initiated (${tr.transferId})`,
-          detail: `$${tr.totalPrice.toLocaleString()} held in escrow (${tr.paymentId}) & forwarded to State Government`,
+          title: `Purchase Request Sent (${tr.transferId})`,
+          detail: `$${tr.totalPrice.toLocaleString()} safely held in Escrow (${tr.paymentId}) awaiting State Govt & Registrar approval`,
         };
       }
     );
@@ -186,8 +186,8 @@ export const CustomerPortal: React.FC = () => {
     const qty = Number(sellForm.tokenAmount);
     await runAction(
       'sell',
-      `Initiating SELL (${qty} tokens)...`,
-      'Holding buyer escrow & locking seller tokens on Fabric',
+      `Submitting Land Sale (${qty} shares)...`,
+      'Securing buyer escrow & locking your property shares until approval completes',
       async () => {
         const tr = await customerApi.initiateTransfer(token, {
           landId: sellForm.landId,
@@ -197,8 +197,8 @@ export const CustomerPortal: React.FC = () => {
         });
         await loadData();
         return {
-          title: `SELL Initiated (${tr.transferId})`,
-          detail: `Sent to State Government for review (Escrow: ${tr.paymentId})`,
+          title: `Sale Request Sent (${tr.transferId})`,
+          detail: `Sent to State Government for approval (Escrow Ref: ${tr.paymentId})`,
         };
       }
     );
@@ -211,13 +211,13 @@ export const CustomerPortal: React.FC = () => {
         <ToastContainer toasts={toast.toasts} onDismiss={toast.dismiss} />
         <div className="card auth-box">
           <div className="card-header">
-            <h2 className="card-title">Customer Portal {authMode === 'login' ? 'Sign In' : 'Register'}</h2>
+            <h2 className="card-title">Buyer &amp; Seller {authMode === 'login' ? 'Sign In' : 'Create Account'}</h2>
             <button
               className="btn btn-outline"
               disabled={isBusy}
               onClick={() => setAuthMode(authMode === 'login' ? 'register' : 'login')}
             >
-              {authMode === 'login' ? 'Need an account?' : 'Have an account?'}
+              {authMode === 'login' ? 'New User? Register' : 'Already registered? Sign In'}
             </button>
           </div>
           <form onSubmit={handleAuth}>
@@ -245,9 +245,9 @@ export const CustomerPortal: React.FC = () => {
               {busyAction === 'auth' ? (
                 <><Loader2 size={16} className="spin" /> Processing...</>
               ) : authMode === 'login' ? (
-                'Sign In to Customer Portal'
+                'Sign In'
               ) : (
-                'Register Customer Account'
+                'Create Account'
               )}
             </button>
           </form>
@@ -263,12 +263,11 @@ export const CustomerPortal: React.FC = () => {
       <LandDetailsModal land={selectedLand} onClose={() => setSelectedLand(null)} />
 
       <div className="pipeline">
-        <span>Flow:</span>
-        <span className="badge badge-blue">Customer Portal</span> →
-        <span className="badge badge-blue">Customer Go + MariaDB + KeyDB</span> →
-        <span className="badge badge-amber">State Gov Peer Review</span> →
-        <span className="badge badge-violet">Land Operator Token Commit</span> →
-        <span className="badge badge-emerald">Both Peers Committed</span>
+        <span>Purchase Steps:</span>
+        <span className="badge badge-blue">1. Purchase Request (Escrow Protected)</span> →
+        <span className="badge badge-amber">2. State Govt Approval</span> →
+        <span className="badge badge-violet">3. Land Registrar Final Check</span> →
+        <span className="badge badge-emerald">4. Ownership Updated</span>
       </div>
 
       <div className="card">
@@ -290,19 +289,19 @@ export const CustomerPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title"><WalletIcon size={18} /> Mock Payment Wallet & Escrow Account</h3>
-          <span className="badge badge-emerald">Provider: MOCK_GATEWAY (Pluggable)</span>
+          <h3 className="card-title"><WalletIcon size={18} /> My Payment Wallet &amp; Protected Escrow</h3>
+          <span className="badge badge-emerald">Buyer Protection Escrow</span>
         </div>
         <div className="grid-3">
           <div className="land-card">
-            <span className="muted">Available Balance</span>
+            <span className="muted">Available Wallet Balance</span>
             <strong style={{ fontSize: '1.6rem', color: '#6ee7b7' }}>
               ${(wallet?.availableBalance ?? 0).toLocaleString()}
             </strong>
-            <span className="muted">Held in Escrow: <strong>${(wallet?.escrowBalance ?? 0).toLocaleString()}</strong></span>
+            <span className="muted">Protected in Escrow (pending purchases): <strong>${(wallet?.escrowBalance ?? 0).toLocaleString()}</strong></span>
           </div>
           <div className="land-card">
-            <span className="muted">Add Money (Mock Bank Deposit)</span>
+            <span className="muted">Add Money to Wallet (Demo Deposit)</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 type="number"
@@ -327,7 +326,7 @@ export const CustomerPortal: React.FC = () => {
             </div>
           </div>
           <form className="land-card" onSubmit={handleWithdraw}>
-            <span className="muted">Cash Out Land Sale Proceeds</span>
+            <span className="muted">Withdraw Sale Earnings</span>
             <div style={{ display: 'flex', gap: 8 }}>
               <input
                 type="number"
@@ -342,18 +341,18 @@ export const CustomerPortal: React.FC = () => {
                 {busyAction === 'withdraw' ? 'Processing...' : 'Withdraw'}
               </button>
             </div>
-            <span className="muted">Transfers available balance to mock bank</span>
+            <span className="muted">Transfers your available balance to bank</span>
           </form>
         </div>
       </div>
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title"><ShoppingCart size={18} /> Tokenized Land Marketplace</h3>
-          {landsSource && <span className="badge badge-violet">Cache/Ledger Source: {landsSource.toUpperCase()}</span>}
+          <h3 className="card-title"><ShoppingCart size={18} /> Properties Available for Purchase</h3>
+          {landsSource && <span className="badge badge-violet">Verified Registry ({landsSource.toUpperCase()})</span>}
         </div>
         {lands.length === 0 ? (
-          <p className="muted">No lands registered yet. Log into State Government Admin Portal to create & mint land tokens.</p>
+          <p className="muted">No properties are listed yet. A State Government officer needs to register a property in the State Govt Registry tab first.</p>
         ) : (
           <div className="grid-3">
             {lands.map((land) => {
@@ -363,6 +362,9 @@ export const CustomerPortal: React.FC = () => {
                 : [{ ownerId: land.ownerId, ownerName: land.ownerName, relation: 'SELF', tokens: land.totalTokens }]
               ).filter((o) => o.ownerId !== user.id && o.tokens > 0);
               const selectedSeller = buyFromOwner[land.landId] || eligibleSellers[0]?.ownerId || '';
+              const qty = buyAmounts[land.landId] ?? 10;
+              const ownershipPct = land.totalTokens > 0 ? ((qty * 100) / land.totalTokens).toFixed(1) : '0';
+              const estTotalCost = qty * land.pricePerToken;
 
               return (
                 <div className="land-card" key={land.landId}>
@@ -377,15 +379,15 @@ export const CustomerPortal: React.FC = () => {
                       Khata: <span className="mono">{land.khataNumber || '—'}</span> · Parcel: <span className="mono">{land.parcelNumber}</span>
                     </p>
                     <p className="muted">
-                      Co-Owners: <strong>{land.currentOwners?.length || 1}</strong> · Past Owners: <strong>{land.previousOwners?.length || 0}</strong>
+                      Current Owners: <strong>{land.currentOwners?.length || 1}</strong> · Past Owners: <strong>{land.previousOwners?.length || 0}</strong>
                     </p>
                     <p style={{ marginTop: 8, fontWeight: 700 }}>
-                      ${land.pricePerToken} / token · {land.availableTokens} / {land.totalTokens} available
+                      ${land.pricePerToken.toLocaleString()} / share · {land.availableTokens} of {land.totalTokens} shares available
                     </p>
                   </div>
 
                   <button className="btn btn-outline" onClick={() => setSelectedLand(land)}>
-                    <Eye size={14} /> View Deed, Hierarchy & History
+                    <Eye size={14} /> View Property Deed &amp; Ownership History
                   </button>
 
                   {eligibleSellers.length > 0 ? (
@@ -399,32 +401,36 @@ export const CustomerPortal: React.FC = () => {
                         >
                           {eligibleSellers.map((s) => (
                             <option key={s.ownerId} value={s.ownerId}>
-                              Buy from {s.ownerName} ({s.relation} · {s.tokens} tok)
+                              Buy from {s.ownerName} ({s.relation} · {s.tokens} shares)
                             </option>
                           ))}
                         </select>
                       )}
+                      <div className="muted" style={{ fontSize: '0.78rem' }}>
+                        Buying <strong>{qty}</strong> shares ({ownershipPct}% of property) = <strong>${estTotalCost.toLocaleString()}</strong>
+                      </div>
                       <div style={{ display: 'flex', gap: 8 }}>
                         <input
                           type="number"
                           min={1}
                           disabled={isBusy}
                           max={land.availableTokens || land.totalTokens}
-                          value={buyAmounts[land.landId] ?? 10}
+                          value={qty}
                           onChange={(e) => setBuyAmounts({ ...buyAmounts, [land.landId]: Number(e.target.value) })}
+                          title="Number of land ownership shares to purchase"
                           style={{ width: 84, padding: '8px', borderRadius: 8, background: '#0b1120', border: '1px solid #334155', color: '#fff' }}
                         />
                         <button className="btn btn-primary" style={{ flex: 1 }} disabled={isBusy} onClick={() => handleBuy(land, selectedSeller)}>
                           {busyAction === actionKey ? (
                             <><Loader2 size={15} className="spin" /> Processing...</>
                           ) : (
-                            'Buy Tokens'
+                            'Purchase Land'
                           )}
                         </button>
                       </div>
                     </div>
                   ) : (
-                    <span className="badge badge-amber">You hold all available shares</span>
+                    <span className="badge badge-amber">You own 100% of this property</span>
                   )}
                 </div>
               );
@@ -436,19 +442,19 @@ export const CustomerPortal: React.FC = () => {
       <div className="grid-2">
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title"><Coins size={18} /> My Land Token Portfolio</h3>
+            <h3 className="card-title"><Coins size={18} /> My Owned Properties</h3>
           </div>
           {myTokens.length === 0 ? (
-            <p className="muted">You do not hold any land tokens yet.</p>
+            <p className="muted">You do not own any property shares yet.</p>
           ) : (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>Token</th>
+                    <th>Property Code</th>
                     <th>Land ID</th>
-                    <th>Active</th>
-                    <th>Locked</th>
+                    <th>Owned Shares</th>
+                    <th>In Pending Sale</th>
                     <th>Status</th>
                   </tr>
                 </thead>
@@ -470,24 +476,24 @@ export const CustomerPortal: React.FC = () => {
 
         <div className="card">
           <div className="card-header">
-            <h3 className="card-title"><Send size={18} /> Sell / Transfer Owned Tokens</h3>
+            <h3 className="card-title"><Send size={18} /> Sell or Transfer My Land</h3>
           </div>
           <form onSubmit={handleSell}>
             <div className="field">
-              <label>Select Owned Land</label>
+              <label>Select Property You Own</label>
               <select required disabled={isBusy} value={sellForm.landId} onChange={(e) => setSellForm({ ...sellForm, landId: e.target.value })}>
-                <option value="">-- Choose land from your tokens --</option>
+                <option value="">-- Choose one of your properties --</option>
                 {myTokens.filter((t) => t.balance > 0).map((t) => (
                   <option key={t.tokenId} value={t.landId}>
-                    {t.tokenSymbol} ({t.landId}) — {t.balance} tokens available
+                    {t.tokenSymbol} ({t.landId}) — {t.balance} shares available
                   </option>
                 ))}
               </select>
             </div>
             <div className="field">
-              <label>Recipient Customer</label>
+              <label>Buyer / Recipient</label>
               <select required disabled={isBusy} value={sellForm.toOwnerId} onChange={(e) => setSellForm({ ...sellForm, toOwnerId: e.target.value })}>
-                <option value="">-- Choose buyer customer --</option>
+                <option value="">-- Choose recipient --</option>
                 {customers.filter((c) => c.id !== user.id).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.fullName} ({c.id})
@@ -496,11 +502,11 @@ export const CustomerPortal: React.FC = () => {
               </select>
             </div>
             <div className="field">
-              <label>Token Amount</label>
+              <label>Number of Shares to Sell / Transfer</label>
               <input type="number" min={1} required disabled={isBusy} value={sellForm.tokenAmount} onChange={(e) => setSellForm({ ...sellForm, tokenAmount: Number(e.target.value) })} />
             </div>
             <button className="btn btn-emerald" type="submit" disabled={isBusy}>
-              {busyAction === 'sell' ? <><Loader2 size={15} className="spin" /> Processing...</> : 'Initiate Sell Transfer'}
+              {busyAction === 'sell' ? <><Loader2 size={15} className="spin" /> Processing...</> : 'Submit Sale / Transfer Request'}
             </button>
           </form>
         </div>
@@ -508,35 +514,35 @@ export const CustomerPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title"><ArrowRightLeft size={18} /> My Transfer Requests & Blockchain Status</h3>
+          <h3 className="card-title"><ArrowRightLeft size={18} /> My Purchase &amp; Sale Requests (Approval Status)</h3>
         </div>
         {transfers.length === 0 ? (
-          <p className="muted">No transfers initiated yet.</p>
+          <p className="muted">No purchase or sale requests yet.</p>
         ) : (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Transfer ID</th>
-                  <th>Type</th>
-                  <th>Land</th>
-                  <th>From → To</th>
-                  <th>Tokens</th>
+                  <th>Request ID</th>
+                  <th>Action</th>
+                  <th>Property</th>
+                  <th>Seller → Buyer</th>
+                  <th>Shares</th>
                   <th>Total Price</th>
-                  <th>Escrow / Payment</th>
-                  <th>Status</th>
-                  <th>Tx ID</th>
+                  <th>Escrow Payment</th>
+                  <th>Approval Status</th>
+                  <th>Registry Receipt</th>
                 </tr>
               </thead>
               <tbody>
                 {transfers.map((tr) => (
                   <tr key={tr.transferId}>
                     <td className="mono">{tr.transferId}</td>
-                    <td><span className="badge badge-blue">{tr.requestType}</span></td>
+                    <td><span className="badge badge-blue">{tr.requestType === 'BUY' ? 'PURCHASE' : tr.requestType === 'SELL' ? 'SALE' : tr.requestType}</span></td>
                     <td className="mono">{tr.landId}</td>
                     <td className="mono">{tr.fromOwnerId} → {tr.toOwnerId}</td>
                     <td>{tr.tokenAmount}</td>
-                    <td>${tr.totalPrice}</td>
+                    <td>${tr.totalPrice.toLocaleString()}</td>
                     <td>
                       <span className={`badge ${tr.paymentStatus === 'SETTLED' ? 'badge-emerald' : tr.paymentStatus === 'REFUNDED' ? 'badge-rose' : 'badge-amber'}`}>
                         {tr.paymentStatus || 'NONE'}
@@ -554,7 +560,15 @@ export const CustomerPortal: React.FC = () => {
                             : 'badge-amber'
                         }`}
                       >
-                        {tr.status}
+                        {tr.status === 'INITIATED'
+                          ? 'Waiting for State Govt'
+                          : tr.status === 'STATE_APPROVED'
+                          ? 'State Approved · Pending Registrar'
+                          : tr.status === 'COMPLETED'
+                          ? 'Ownership Transferred'
+                          : tr.status === 'REJECTED'
+                          ? 'Rejected · Refunded'
+                          : tr.status}
                       </span>
                     </td>
                     <td className="mono">{tr.txId ? tr.txId.slice(0, 14) + '...' : '—'}</td>
@@ -568,7 +582,7 @@ export const CustomerPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title"><WalletIcon size={18} /> Payment & Escrow Ledger (Mock Payment Server)</h3>
+          <h3 className="card-title"><WalletIcon size={18} /> Wallet &amp; Escrow Transaction History</h3>
         </div>
         {walletTxs.length === 0 ? (
           <p className="muted">No deposits, withdrawals, or escrow settlements yet.</p>

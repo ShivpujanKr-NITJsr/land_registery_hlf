@@ -126,15 +126,15 @@ export const StateAdminPortal: React.FC = () => {
     if (multiOwnerMode) {
       const sum = coOwners.reduce((acc, o) => acc + Number(o.tokens || 0), 0);
       if (sum !== totalTokensNum) {
-        toast.push('error', 'Token Split Mismatch', `Co-owners tokens sum (${sum}) must equal Total Tokens (${totalTokensNum}).`);
+        toast.push('error', 'Share Split Mismatch', `Co-owners shares sum (${sum}) must equal Total Ownership Shares (${totalTokensNum}).`);
         return;
       }
     }
 
     await runAction(
       'create-land',
-      'Creating Real-World Land & Minting Tokens on Fabric...',
-      'Submitting StateContract:CreateLand (with hierarchy & history) to both peers via Raft Orderer',
+      'Registering Property & Ownership Shares...',
+      'Saving property deed, co-owners, and history on the official registry',
       async () => {
         const payload: any = {
           parcelNumber: landForm.parcelNumber,
@@ -173,8 +173,8 @@ export const StateAdminPortal: React.FC = () => {
         const created = await stateApi.createLand(token, payload);
         await loadData();
         return {
-          title: `Land Created (${created.landId})`,
-          detail: `Minted ${created.totalTokens} ${created.tokenSymbol} tokens across ${created.currentOwners?.length || 1} owner(s)`,
+          title: `Property Registered (${created.landId})`,
+          detail: `Issued ${created.totalTokens} ownership shares (${created.tokenSymbol}) across ${created.currentOwners?.length || 1} owner(s)`,
         };
       }
     );
@@ -260,8 +260,8 @@ export const StateAdminPortal: React.FC = () => {
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 className="card-title"><Landmark size={20} /> State Government Registry Portal (StateGovMSP)</h2>
-            <p className="muted">{admin.username} · Badge {admin.badgeId} · Exclusive Land Creation Authority</p>
+            <h2 className="card-title"><Landmark size={20} /> State Government Land Registry</h2>
+            <p className="muted">{admin.username} · Badge {admin.badgeId} · Exclusive Property Registration Authority</p>
           </div>
           <div style={{ display: 'flex', gap: 10 }}>
             <button className="btn btn-outline" disabled={loading || isBusy} onClick={() => loadData()}>
@@ -276,8 +276,8 @@ export const StateAdminPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title"><PlusCircle size={18} /> Create Real-World Land & Ownership Hierarchy (StateGovMSP Only)</h3>
-          <span className="badge badge-emerald">StateContract:CreateLand</span>
+          <h3 className="card-title"><PlusCircle size={18} /> Register Property &amp; Ownership Hierarchy</h3>
+          <span className="badge badge-emerald">State Authority Only</span>
         </div>
         <form onSubmit={handleCreateLand}>
           <div className="form-grid">
@@ -355,11 +355,11 @@ export const StateAdminPortal: React.FC = () => {
               <input type="number" required disabled={isBusy} value={landForm.valuation} onChange={(e) => setLandForm({ ...landForm, valuation: Number(e.target.value) })} />
             </div>
             <div className="field">
-              <label>Total Tokens to Mint</label>
+              <label>Total Ownership Shares (e.g. 100 = 1% each)</label>
               <input type="number" required disabled={isBusy} value={landForm.totalTokens} onChange={(e) => setLandForm({ ...landForm, totalTokens: Number(e.target.value) })} />
             </div>
             <div className="field">
-              <label>Price per Token ($)</label>
+              <label>Price per Share ($)</label>
               <input type="number" required disabled={isBusy} value={landForm.pricePerToken} onChange={(e) => setLandForm({ ...landForm, pricePerToken: Number(e.target.value) })} />
             </div>
             <div className="field">
@@ -423,7 +423,7 @@ export const StateAdminPortal: React.FC = () => {
             ) : (
               <div>
                 <p className="muted" style={{ marginBottom: 10 }}>
-                  Assigned Tokens: <strong>{assignedSum}</strong> / {landForm.totalTokens} (must match Total Tokens)
+                  Assigned Shares: <strong>{assignedSum}</strong> / {landForm.totalTokens} (must equal Total Ownership Shares)
                 </p>
                 {coOwners.map((co, idx) => (
                   <div className="form-grid" key={idx} style={{ paddingBottom: 10, marginBottom: 10, borderBottom: '1px solid #1e293b' }}>
@@ -505,7 +505,7 @@ export const StateAdminPortal: React.FC = () => {
                       />
                     </div>
                     <div className="field">
-                      <label>Tokens</label>
+                      <label>Shares</label>
                       <div style={{ display: 'flex', gap: 6 }}>
                         <input
                           type="number"
@@ -619,9 +619,9 @@ export const StateAdminPortal: React.FC = () => {
 
           <button className="btn btn-primary" type="submit" disabled={isBusy}>
             {busyAction === 'create-land' ? (
-              <><Loader2 size={16} className="spin" /> Creating & Minting on Fabric...</>
+              <><Loader2 size={16} className="spin" /> Registering Property...</>
             ) : (
-              'Register Land & Mint Tokens on Fabric'
+              'Register Property & Issue Ownership Shares'
             )}
           </button>
         </form>
@@ -629,19 +629,19 @@ export const StateAdminPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">Customer Buy / Sell Requests Pending State Approval</h3>
+          <h3 className="card-title">Customer Purchase / Sale Requests Pending State Approval</h3>
         </div>
         {transfers.length === 0 ? (
-          <p className="muted">No transfer requests received from Customer Backend yet.</p>
+          <p className="muted">No purchase or sale requests received yet.</p>
         ) : (
           <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Transfer ID</th>
+                  <th>Request ID</th>
                   <th>Land ID</th>
-                  <th>From → To</th>
-                  <th>Tokens</th>
+                  <th>Seller → Buyer</th>
+                  <th>Shares</th>
                   <th>Price</th>
                   <th>Status</th>
                   <th>Action</th>
@@ -682,18 +682,18 @@ export const StateAdminPortal: React.FC = () => {
 
       <div className="card">
         <div className="card-header">
-          <h3 className="card-title">State MariaDB Registered Lands</h3>
+          <h3 className="card-title">Registered Properties</h3>
         </div>
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Land ID</th>
-                <th>Symbol</th>
+                <th>Property Code</th>
                 <th>Title</th>
-                <th>Co-Owners</th>
+                <th>Current Owners</th>
                 <th>Past Owners</th>
-                <th>Tokens</th>
+                <th>Shares Available</th>
                 <th>Status</th>
                 <th>Details</th>
               </tr>
