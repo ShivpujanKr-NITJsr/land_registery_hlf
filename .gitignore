@@ -7,8 +7,10 @@
 node_modules/
 /frontend/dist/
 
-# Generated Hyperledger Fabric private credentials
+# Generated Hyperledger Fabric credentials and channel artifacts
 /network/crypto-config/
+/network/channel-artifacts/
+*.tar.gz
 
 # Logs and local runtime output
 *.log

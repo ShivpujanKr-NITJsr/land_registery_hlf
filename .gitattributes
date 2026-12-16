@@ -1,0 +1,6 @@
+# Ensure shell scripts always use LF line endings so Linux/Docker containers can run them
+* text=auto
+*.sh text eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf

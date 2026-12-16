@@ -1,192 +1,189 @@
-# Hyperledger Fabric Land Registry
+# Hyperledger Fabric Land Registry & Tokenization Platform
 
-A Docker Compose development environment for a land registry and tokenization platform. It includes a React portal, Go microservices, MariaDB databases, KeyDB, and a two-organization Hyperledger Fabric 2.5 network.
+A full-stack Land Registry & Tokenization application built on **Hyperledger Fabric 2.5**, **Go microservices**, **MariaDB**, **KeyDB**, and a **React + TypeScript** web portal, packaged so anyone can clone and run the entire stack with a single `docker compose` command.
 
-## Components
+---
 
-| Component | Service name | Local address |
+## Architecture & Services
+
+| Component | Service Name | URL / Port |
 | --- | --- | --- |
-| Web portal | `frontend` | http://localhost:3000 |
-| Customer API | `customer-service` | http://localhost:8081 |
-| State government API | `state-service` | http://localhost:8082 |
-| Land operator API | `operator-service` | http://localhost:8083 |
-| Payment API | `payment-service` | http://localhost:8084 |
+| Web Portal (React + Nginx) | `frontend` | http://localhost:3000 |
+| Customer API (Go) | `customer-service` | http://localhost:8081 |
+| State Government API (Go) | `state-service` | http://localhost:8082 |
+| Land Operator API (Go) | `operator-service` | http://localhost:8083 |
+| Payment Gateway API (Go, Mock) | `payment-service` | http://localhost:8084 |
 | Customer MariaDB | `customer-mariadb` | `localhost:3307` |
 | State MariaDB | `state-mariadb` | `localhost:3308` |
 | Operator MariaDB | `operator-mariadb` | `localhost:3309` |
 | Payment MariaDB | `payment-mariadb` | `localhost:3310` |
-| KeyDB | `keydb` | `localhost:6379` |
+| KeyDB Cache | `keydb` | `localhost:6379` |
+| Fabric Orderer (`OrdererMSP`) | `orderer.land.com` | `localhost:7050`, `localhost:7053` |
+| StateGov Peer (`StateGovMSP`) | `peer0.stategov.land.com` | `localhost:7051`, `localhost:7052` |
+| LandOperator Peer (`LandOperatorMSP`) | `peer0.operator.land.com` | `localhost:9051`, `localhost:9052` |
 | StateGov CouchDB | `couchdb.stategov` | `localhost:5984` |
 | LandOperator CouchDB | `couchdb.operator` | `localhost:6984` |
+| One-shot Init & Channel/Chaincode Setup | `fabric-init`, `fabric-setup` | Runs automatically & exits `0` |
+| Fabric CLI | `fabric-cli` | Interactive container (`docker exec`) |
 
-Fabric runs an orderer and a peer for each organization. The `fabric-cli` container is used by the bootstrap process to join the channel and deploy chaincode.
+---
 
-## Requirements
+## Prerequisites
 
-- Docker Desktop with its Linux engine running (or Docker Engine on Linux).
-- Docker Compose v2 (`docker compose`).
-- Internet access for the initial image and Go dependency downloads.
-- PowerShell on Windows, or Bash on Linux/macOS.
+You only need:
+1. **Git**
+2. **Docker Desktop** (Windows/macOS, with the **Linux containers** engine running) or **Docker Engine + Docker Compose v2** (Linux)
+3. **Internet access** on the first run (to pull Docker images and download Go/npm packages)
 
-Go and Node.js do not need to be installed on the host; the application builds in Docker.
+> You do **not** need Go or Node.js installed on your machine unless you want to run VS Code local Go debugging.
 
-## First-time setup after cloning
+---
 
-Fabric private credentials are intentionally not stored in Git. The bootstrap script generates those credentials and the channel block locally, starts the infrastructure, joins the orderer and peers to `landchannel`, deploys the `landregistry` chaincode, and builds/starts the application services.
+## Quick Start (Beginner Friendly)
 
-### Windows PowerShell
-
-1. Start Docker Desktop and wait for its Linux engine to be ready.
-2. Open PowerShell in the cloned repository's root folder (the folder containing `docker-compose.yml`).
-3. Run these commands:
-
-```powershell
-Get-Location
-docker compose version
-docker info
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap-network.ps1
-docker compose ps
-```
-
-### Linux or macOS
-
-From the cloned repository root, with Docker running:
-
+### 1. Clone the repository
 ```bash
-pwd
+git clone https://github.com/ShivpujanKr-NITJsr/land_registery_hlf.git
+cd land_registery_hlf
+```
+
+### 2. Verify Docker is running
+Make sure Docker Desktop is open and healthy before continuing:
+```bash
+docker --version
 docker compose version
 docker info
-bash scripts/bootstrap-network.sh
-docker compose ps
 ```
+*(If `docker info` fails on Windows, start **Docker Desktop** and wait until the status says **Engine running**.)*
 
-Wait for the bootstrap script to finish successfully, then open http://localhost:3000. The first run may take a while while Docker downloads images and dependencies.
-
-Development portal accounts:
-
-- State administrator: `stateadmin@gov.land` / `Admin@123`
-- Land operator: `operator@landop.com` / `Operator@123`
-- Customers can register through the customer portal.
-
-These are development credentials; do not use them in a production deployment.
-
-> **Important:** The bootstrap scripts delete and regenerate `network/crypto-config` and `network/channel-artifacts`. Do not run bootstrap as the normal way to restart an initialized network. `network/crypto-config` contains private keys and remains excluded from Git. Channel artifacts, including the generated channel block, are not ignored and may be committed if desired.
-
-## Start, stop, and rebuild
-
-After a successful first-time bootstrap, start the existing network and services with:
-
-```powershell
-docker compose up -d
-docker compose ps
+### 3. Start the full stack (One Command)
+```bash
+docker compose up -d --build
 ```
+*(Or run `docker compose up --build` without `-d` if you want to watch all startup logs live in your terminal.)*
 
-The same commands work in Bash. This expects the generated network files and Docker volumes to remain in place.
+**What happens automatically on the first run (takes ~2–4 minutes):**
+1. `fabric-init` generates local Fabric TLS/MSP certificates (`network/crypto-config/`) and the genesis block (`network/channel-artifacts/landchannel.block`).
+2. `orderer.land.com`, `peer0.stategov.land.com`, `peer0.operator.land.com`, CouchDBs, MariaDBs, and KeyDB start.
+3. `fabric-setup` joins the orderer and both peers to `landchannel`, then packages, installs, approves, and commits the Go `landregistry` smart contract (`AND('StateGovMSP.peer','LandOperatorMSP.peer')`).
+4. `payment-service`, `customer-service`, `state-service`, `operator-service`, and `frontend` build and start.
 
-Stop the containers while keeping their data:
-
-```powershell
-docker compose stop
+### 4. Verify everything is running
+```bash
+docker compose ps -a
 ```
+Expected status:
+- `fabric-init` and `fabric-setup`: **`Exited (0)`** (one-shot setup containers — this is normal!)
+- All other containers (`orderer.land.com`, `peer0.*`, `couchdb.*`, `*-mariadb`, `keydb`, `*-service`, `fabric-cli`, `land-portal-frontend`): **`Up`** (and `(healthy)` for DBs/KeyDB)
 
-Start stopped containers again:
+### 5. Open the Web Portal
+Open **http://localhost:3000** in your browser.
 
-```powershell
-docker compose start
-```
+---
 
-Or remove containers and the Compose network without deleting persistent volumes:
+## Default Development Accounts
 
-```powershell
+- **State Government Admin Portal:** `stateadmin@gov.land` / `Admin@123`
+- **Land Operator Admin Portal:** `operator@landop.com` / `Operator@123`
+- **Customer Portal:** Register a new customer account directly from the Customer tab in the UI.
+
+> **Note:** These are hardcoded development credentials for local testing only. Do not use them in production.
+
+---
+
+## Everyday Commands
+
+### Stop containers (keeps your database & blockchain data)
+```bash
 docker compose down
+```
+
+### Start again later (fast startup, reuses existing network & data)
+```bash
 docker compose up -d
 ```
 
-Rebuild application images after changing service or frontend source:
-
-```powershell
-docker compose up -d --build payment-service customer-service state-service operator-service frontend
+### Rebuild after editing backend or frontend code
+```bash
+docker compose up -d --build
 ```
 
-Do not use `docker compose down --volumes` unless you intend to delete the local databases, Fabric ledger data, and cache. To completely reset the development network, run `docker compose down --volumes` and then run the bootstrap script again.
+### Clean Full Reset (wipes all databases, ledger data, and regenerates Fabric certs)
+- **Windows (PowerShell):**
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\bootstrap-network.ps1
+  ```
+- **Linux / macOS (Bash):**
+  ```bash
+  bash scripts/bootstrap-network.sh
+  ```
+*(Or manually: `docker compose down --volumes --remove-orphans`, delete `network/crypto-config` and `network/channel-artifacts`, then run `docker compose up -d --build`.)*
 
-`docker compose up` starts Compose services, but it does not generate Fabric credentials/channel artifacts or deploy chaincode. Use the bootstrap script for a fresh setup. `docker compose run` is for launching a one-off container and requires a service name; it is not the normal command for starting this stack.
+---
 
-## View logs
+## Viewing Logs & Health Checks
 
-Follow logs from all Compose services, showing the most recent 100 lines per service:
-
-```powershell
-docker compose logs --follow --tail=100
+Follow all container logs:
+```bash
+docker compose logs -f --tail=100
 ```
 
-Follow only selected services:
-
-```powershell
-docker compose logs --follow --tail=100 customer-service payment-service
-docker compose logs --follow --tail=100 peer0.stategov.land.com peer0.operator.land.com
+Follow specific services:
+```bash
+docker compose logs -f --tail=100 fabric-init fabric-setup
+docker compose logs -f --tail=100 customer-service state-service operator-service payment-service
+docker compose logs -f --tail=100 orderer.land.com peer0.stategov.land.com peer0.operator.land.com
 ```
 
-Add timestamps if useful:
-
-```powershell
-docker compose logs --follow --timestamps --tail=100
-```
-
-Press `Ctrl+C` to stop following logs; this does not stop the containers. To see which containers are running, use `docker compose ps`.
-
-On Windows, this checkout also has a formatted flow-log helper:
-
+Windows formatted flow-log helper:
 ```powershell
 .\logs.cmd
 .\logs.cmd -History -Tail 50
-.\logs.cmd -VerboseFlow -IncludePeers
+.\logs.cmd -Debug
 ```
 
-## Smart contracts
+Quick API health checks:
+```bash
+curl http://localhost:8081/health
+curl http://localhost:8082/health
+curl http://localhost:8083/health
+curl http://localhost:8084/health
+```
 
-The `chaincode/land-registry` Go chaincode is deployed as `landregistry` on channel `landchannel`, with an endorsement policy requiring both `StateGovMSP` and `LandOperatorMSP`.
+---
 
-- `StateContract` registers land and mints shares, initiates transfers, and approves or rejects transfer requests.
-- `OperatorContract` verifies land records and completes approved token transfers.
+## Smart Contracts (`chaincode/land-registry`)
 
-The bootstrap process vendors the chaincode Go dependencies before packaging and deploying it.
+The Go chaincode (`landregistry` v1.0 on channel `landchannel`) uses an `AND('StateGovMSP.peer','LandOperatorMSP.peer')` endorsement policy:
+- `StateContract`: registers land & mints tokens, lists land for sale, initiates transfers, and approves/rejects transfer requests.
+- `OperatorContract`: verifies land records and executes approved token transfers.
 
-## Keeping the repository small and safe
+To run chaincode unit tests inside `fabric-cli`:
+```bash
+docker exec fabric-cli bash -c "cd /opt/gopath/src/github.com/hyperledger/fabric/peer/chaincode/land-registry && go test -mod=vendor -v ./..."
+```
 
-The root `.gitignore` excludes frontend dependencies/build output, local environment files, generated Fabric private credentials, and local logs. It does not ignore channel artifacts, generated chaincode vendor dependencies, Go test output, or OS/editor files; review these before staging if you do not want them in the repository. Keep source code, Dockerfiles, Go module files, frontend lockfiles, migrations, bootstrap scripts, `docker-compose.yml`, and Fabric YAML configuration files under version control so a fresh clone can be built.
+---
 
-Before pushing, inspect what Git will include:
+## VS Code Breakpoint Debugging (Optional, Windows)
 
+If you have Go installed on your host machine and want to attach VS Code breakpoints (`F5`) to the Go microservices while Fabric/MariaDB/KeyDB run in Docker:
 ```powershell
-git status --short --ignored
-git ls-files -- .env .env.* network/crypto-config/ network/channel-artifacts/
-git diff --cached --name-only
-git diff --cached
+.\debug.cmd on
 ```
+Then open **Run & Debug (`Ctrl+Shift+D`)** in VS Code, select **`Debug ALL Backends (Live Fabric)`**, and press **`F5`**.
 
-Ignored untracked files are not included by a normal `git add`; never force-add generated keys, certificates, `.env` files, or local data. Ignore rules do not remove files already tracked or staged, so inspect the staged diff before committing. Channel artifacts and vendored Go dependencies are not ignored, so a normal `git add -A` can include them.
-
-In this checkout, `frontend/dist` contains previously tracked build files. To stop including that generated directory in future commits while keeping it on your computer, run this once:
-
+When finished debugging, restore full Docker mode:
 ```powershell
-git rm -r --cached frontend/dist
+.\debug.cmd off
 ```
 
-Then stage your intended changes and verify them before committing:
-
-```powershell
-git add -A
-git status --short
-git diff --cached --name-only
-git diff --cached
-```
-
-Check the staged diff for private information before pushing. Do not use `git add -f` on ignored files. Do not add generated Fabric private keys or `.env` secrets to Git.
+---
 
 ## Troubleshooting
 
-- **Cannot connect to `dockerDesktopLinuxEngine`:** Start Docker Desktop, make sure the Linux engine is selected and ready, then verify with `docker info`.
-- **Image build cannot fetch Alpine packages:** Check internet access, VPN/proxy settings, or Docker DNS, then retry the build.
-- **Port already in use:** Stop the other process/container using the port listed in the component table, then retry.
-- **Application starts but Fabric calls fail:** Confirm bootstrap completed successfully and both peers, the orderer, and `fabric-cli` are running with `docker compose ps`.
+- **Docker daemon / `dockerDesktopLinuxEngine` error:** Open **Docker Desktop**, wait for the engine to start, and confirm `docker info` succeeds before running `docker compose up -d --build`.
+- **Port already in use (`3000`, `5984`, `6379`, `6984`, `7050-7053`, `8081-8084`, `9051-9052`, `3307-3310`):** Stop the conflicting local service/container or run `docker compose down` for any earlier project stack, then retry.
+- **Line-ending (`\r` / `$'\r': command not found`) errors on Windows:** `.gitattributes` enforces LF line endings for `*.sh`. If you cloned before this fix, ensure `scripts/*.sh` use LF (`git checkout -- scripts/*.sh` or `git config core.autocrlf false` and re-checkout).
+- **Previously ran an older version and got mismatched certs/channel errors:** Run `.\scripts\bootstrap-network.ps1` (Windows) or `bash scripts/bootstrap-network.sh` (Linux/macOS) to wipe old volumes and regenerate fresh crypto material and channel blocks.
+- **Need to inspect `fabric-setup` errors:** Run `docker logs fabric-init` and `docker logs fabric-setup`.

@@ -16,6 +16,20 @@ volumes:
 
 services:
   # =========================================================================
+  # One-shot Fabric Crypto & Genesis Block Initializer
+  # =========================================================================
+  fabric-init:
+    image: hyperledger/fabric-tools:2.5
+    container_name: fabric-init
+    restart: "no"
+    command: ["bash", "/scripts/init-crypto.sh"]
+    volumes:
+      - ./network:/work
+      - ./scripts:/scripts:ro
+    networks:
+      - landnet
+
+  # =========================================================================
   # Hyperledger Fabric Raft Orderer
   # =========================================================================
   orderer.land.com:
@@ -26,31 +40,33 @@ services:
       - ORDERER_GENERAL_LISTENADDRESS=0.0.0.0
       - ORDERER_GENERAL_LISTENPORT=7050
       - ORDERER_GENERAL_LOCALMSPID=OrdererMSP
-      - ORDERER_GENERAL_LOCALMSPDIR=/var/hyperledger/orderer/msp
+      - ORDERER_GENERAL_LOCALMSPDIR=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/msp
       - ORDERER_GENERAL_TLS_ENABLED=true
-      - ORDERER_GENERAL_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
-      - ORDERER_GENERAL_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
-      - ORDERER_GENERAL_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
-      - ORDERER_GENERAL_CLUSTER_CLIENTCERTIFICATE=/var/hyperledger/orderer/tls/server.crt
-      - ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY=/var/hyperledger/orderer/tls/server.key
-      - ORDERER_GENERAL_CLUSTER_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_GENERAL_TLS_PRIVATEKEY=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.key
+      - ORDERER_GENERAL_TLS_CERTIFICATE=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.crt
+      - ORDERER_GENERAL_TLS_ROOTCAS=[/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/ca.crt]
+      - ORDERER_GENERAL_CLUSTER_CLIENTCERTIFICATE=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.crt
+      - ORDERER_GENERAL_CLUSTER_CLIENTPRIVATEKEY=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.key
+      - ORDERER_GENERAL_CLUSTER_ROOTCAS=[/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/ca.crt]
       - ORDERER_GENERAL_BOOTSTRAPMETHOD=none
       - ORDERER_CHANNELPARTICIPATION_ENABLED=true
       - ORDERER_ADMIN_TLS_ENABLED=true
-      - ORDERER_ADMIN_TLS_CERTIFICATE=/var/hyperledger/orderer/tls/server.crt
-      - ORDERER_ADMIN_TLS_PRIVATEKEY=/var/hyperledger/orderer/tls/server.key
-      - ORDERER_ADMIN_TLS_ROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
-      - ORDERER_ADMIN_TLS_CLIENTROOTCAS=[/var/hyperledger/orderer/tls/ca.crt]
+      - ORDERER_ADMIN_TLS_CERTIFICATE=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.crt
+      - ORDERER_ADMIN_TLS_PRIVATEKEY=/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/server.key
+      - ORDERER_ADMIN_TLS_ROOTCAS=[/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/ca.crt]
+      - ORDERER_ADMIN_TLS_CLIENTROOTCAS=[/etc/hyperledger/network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls/ca.crt]
       - ORDERER_ADMIN_LISTENADDRESS=0.0.0.0:7053
     working_dir: /root
     command: orderer
     volumes:
-      - ./network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/msp:/var/hyperledger/orderer/msp
-      - ./network/crypto-config/ordererOrganizations/land.com/orderers/orderer.land.com/tls:/var/hyperledger/orderer/tls
+      - ./network:/etc/hyperledger/network:ro
       - orderer_data:/var/hyperledger/production/orderer
     ports:
       - "7050:7050"
       - "7053:7053"
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     networks:
       - landnet
 
@@ -95,9 +111,9 @@ services:
       - FABRIC_LOGGING_SPEC=INFO
       - CORE_PEER_TLS_ENABLED=true
       - CORE_PEER_PROFILE_ENABLED=false
-      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/fabric/tls/server.crt
-      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/fabric/tls/server.key
-      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/fabric/tls/ca.crt
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
       - CORE_PEER_ID=peer0.stategov.land.com
       - CORE_PEER_ADDRESS=peer0.stategov.land.com:7051
       - CORE_PEER_LISTENADDRESS=0.0.0.0:7051
@@ -108,7 +124,7 @@ services:
       - CORE_PEER_GOSSIP_USELEADERELECTION=true
       - CORE_PEER_GOSSIP_ORGLEADER=false
       - CORE_PEER_LOCALMSPID=StateGovMSP
-      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/fabric/msp
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/msp
       - CORE_LEDGER_STATE_STATEDATABASE=CouchDB
       - CORE_LEDGER_STATE_COUCHDBCONFIG_COUCHDBADDRESS=couchdb.stategov:5984
       - CORE_LEDGER_STATE_COUCHDBCONFIG_USERNAME=admin
@@ -117,14 +133,16 @@ services:
     command: peer node start
     volumes:
       - /var/run/docker.sock:/host/var/run/docker.sock
-      - ./network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/msp:/etc/hyperledger/fabric/msp
-      - ./network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls:/etc/hyperledger/fabric/tls
+      - ./network:/etc/hyperledger/network:ro
       - peer0_stategov_data:/var/hyperledger/production
     ports:
       - "7051:7051"
       - "7052:7052"
     depends_on:
-      - couchdb.stategov
+      couchdb.stategov:
+        condition: service_started
+      fabric-init:
+        condition: service_completed_successfully
     networks:
       - landnet
 
@@ -137,9 +155,9 @@ services:
       - FABRIC_LOGGING_SPEC=INFO
       - CORE_PEER_TLS_ENABLED=true
       - CORE_PEER_PROFILE_ENABLED=false
-      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/fabric/tls/server.crt
-      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/fabric/tls/server.key
-      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/fabric/tls/ca.crt
+      - CORE_PEER_TLS_CERT_FILE=/etc/hyperledger/network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/server.crt
+      - CORE_PEER_TLS_KEY_FILE=/etc/hyperledger/network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/server.key
+      - CORE_PEER_TLS_ROOTCERT_FILE=/etc/hyperledger/network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/ca.crt
       - CORE_PEER_ID=peer0.operator.land.com
       - CORE_PEER_ADDRESS=peer0.operator.land.com:9051
       - CORE_PEER_LISTENADDRESS=0.0.0.0:9051
@@ -150,7 +168,7 @@ services:
       - CORE_PEER_GOSSIP_USELEADERELECTION=true
       - CORE_PEER_GOSSIP_ORGLEADER=false
       - CORE_PEER_LOCALMSPID=LandOperatorMSP
-      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/fabric/msp
+      - CORE_PEER_MSPCONFIGPATH=/etc/hyperledger/network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/msp
       - CORE_LEDGER_STATE_STATEDATABASE=CouchDB
       - CORE_LEDGER_STATE_COUCHDBCONFIG_COUCHDBADDRESS=couchdb.operator:5984
       - CORE_LEDGER_STATE_COUCHDBCONFIG_USERNAME=admin
@@ -159,19 +177,51 @@ services:
     command: peer node start
     volumes:
       - /var/run/docker.sock:/host/var/run/docker.sock
-      - ./network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/msp:/etc/hyperledger/fabric/msp
-      - ./network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls:/etc/hyperledger/fabric/tls
+      - ./network:/etc/hyperledger/network:ro
       - peer0_operator_data:/var/hyperledger/production
     ports:
       - "9051:9051"
       - "9052:9052"
     depends_on:
-      - couchdb.operator
+      couchdb.operator:
+        condition: service_started
+      fabric-init:
+        condition: service_completed_successfully
     networks:
       - landnet
 
   # =========================================================================
-  # Fabric CLI Tools Container
+  # One-shot Channel Join & Chaincode Deployer
+  # =========================================================================
+  fabric-setup:
+    image: hyperledger/fabric-tools:2.5
+    container_name: fabric-setup
+    restart: "no"
+    environment:
+      - GOPATH=/opt/gopath
+      - FABRIC_LOGGING_SPEC=INFO
+      - CORE_PEER_TLS_ENABLED=true
+      - FABRIC_CFG_PATH=/etc/hyperledger/fabric
+    working_dir: /opt/gopath/src/github.com/hyperledger/fabric/peer
+    command: ["bash", "/opt/gopath/src/github.com/hyperledger/fabric/peer/scripts/setup-network.sh"]
+    volumes:
+      - ./network:/opt/gopath/src/github.com/hyperledger/fabric/peer/network
+      - ./chaincode:/opt/gopath/src/github.com/hyperledger/fabric/peer/chaincode
+      - ./scripts:/opt/gopath/src/github.com/hyperledger/fabric/peer/scripts:ro
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
+      orderer.land.com:
+        condition: service_started
+      peer0.stategov.land.com:
+        condition: service_started
+      peer0.operator.land.com:
+        condition: service_started
+    networks:
+      - landnet
+
+  # =========================================================================
+  # Fabric CLI Tools Container (for manual inspection/queries)
   # =========================================================================
   fabric-cli:
     image: hyperledger/fabric-tools:2.5
@@ -191,14 +241,13 @@ services:
       - ./chaincode:/opt/gopath/src/github.com/hyperledger/fabric/peer/chaincode
       - ./scripts:/opt/gopath/src/github.com/hyperledger/fabric/peer/scripts
     depends_on:
-      - orderer.land.com
-      - peer0.stategov.land.com
-      - peer0.operator.land.com
+      fabric-setup:
+        condition: service_completed_successfully
     networks:
       - landnet
 
   # =========================================================================
-  # Three Separate MariaDB Instances (Customer, State, Operator)
+  # Four Separate MariaDB Instances (Customer, State, Operator, Payment)
   # =========================================================================
   customer-mariadb:
     image: mariadb:11
@@ -304,7 +353,7 @@ services:
       - landnet
 
   # =========================================================================
-  # Go Microservices (Customer, StateGov, LandOperator)
+  # Go Microservices (Customer, StateGov, LandOperator, Payment)
   # =========================================================================
   customer-service:
     build:
@@ -324,13 +373,13 @@ services:
       - FABRIC_MSP_ID=StateGovMSP
       - FABRIC_PEER_ENDPOINT=peer0.stategov.land.com:7051
       - FABRIC_PEER_HOST_ALIAS=peer0.stategov.land.com
-      - FABRIC_TLS_CERT=/etc/fabric/crypto/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
-      - FABRIC_CERT_PATH=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/signcerts/User1@stategov.land.com-cert.pem
-      - FABRIC_KEY_DIR=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/keystore
+      - FABRIC_TLS_CERT=/etc/fabric/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
+      - FABRIC_CERT_PATH=/etc/fabric/network/crypto-config/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/signcerts/User1@stategov.land.com-cert.pem
+      - FABRIC_KEY_DIR=/etc/fabric/network/crypto-config/peerOrganizations/stategov.land.com/users/User1@stategov.land.com/msp/keystore
       - FABRIC_CHANNEL=landchannel
       - FABRIC_CHAINCODE=landregistry
     volumes:
-      - ./network/crypto-config:/etc/fabric/crypto:ro
+      - ./network:/etc/fabric/network:ro
     ports:
       - "8081:8081"
     depends_on:
@@ -338,6 +387,8 @@ services:
         condition: service_healthy
       keydb:
         condition: service_healthy
+      fabric-setup:
+        condition: service_completed_successfully
     networks:
       - landnet
 
@@ -360,13 +411,13 @@ services:
       - FABRIC_MSP_ID=StateGovMSP
       - FABRIC_PEER_ENDPOINT=peer0.stategov.land.com:7051
       - FABRIC_PEER_HOST_ALIAS=peer0.stategov.land.com
-      - FABRIC_TLS_CERT=/etc/fabric/crypto/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
-      - FABRIC_CERT_PATH=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/signcerts/Admin@stategov.land.com-cert.pem
-      - FABRIC_KEY_DIR=/etc/fabric/crypto/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/keystore
+      - FABRIC_TLS_CERT=/etc/fabric/network/crypto-config/peerOrganizations/stategov.land.com/peers/peer0.stategov.land.com/tls/ca.crt
+      - FABRIC_CERT_PATH=/etc/fabric/network/crypto-config/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/signcerts/Admin@stategov.land.com-cert.pem
+      - FABRIC_KEY_DIR=/etc/fabric/network/crypto-config/peerOrganizations/stategov.land.com/users/Admin@stategov.land.com/msp/keystore
       - FABRIC_CHANNEL=landchannel
       - FABRIC_CHAINCODE=landregistry
     volumes:
-      - ./network/crypto-config:/etc/fabric/crypto:ro
+      - ./network:/etc/fabric/network:ro
     ports:
       - "8082:8082"
     depends_on:
@@ -374,6 +425,8 @@ services:
         condition: service_healthy
       keydb:
         condition: service_healthy
+      fabric-setup:
+        condition: service_completed_successfully
     networks:
       - landnet
 
@@ -396,13 +449,13 @@ services:
       - FABRIC_MSP_ID=LandOperatorMSP
       - FABRIC_PEER_ENDPOINT=peer0.operator.land.com:9051
       - FABRIC_PEER_HOST_ALIAS=peer0.operator.land.com
-      - FABRIC_TLS_CERT=/etc/fabric/crypto/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/ca.crt
-      - FABRIC_CERT_PATH=/etc/fabric/crypto/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/signcerts/Admin@operator.land.com-cert.pem
-      - FABRIC_KEY_DIR=/etc/fabric/crypto/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/keystore
+      - FABRIC_TLS_CERT=/etc/fabric/network/crypto-config/peerOrganizations/operator.land.com/peers/peer0.operator.land.com/tls/ca.crt
+      - FABRIC_CERT_PATH=/etc/fabric/network/crypto-config/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/signcerts/Admin@operator.land.com-cert.pem
+      - FABRIC_KEY_DIR=/etc/fabric/network/crypto-config/peerOrganizations/operator.land.com/users/Admin@operator.land.com/msp/keystore
       - FABRIC_CHANNEL=landchannel
       - FABRIC_CHAINCODE=landregistry
     volumes:
-      - ./network/crypto-config:/etc/fabric/crypto:ro
+      - ./network:/etc/fabric/network:ro
     ports:
       - "8083:8083"
     depends_on:
@@ -410,6 +463,8 @@ services:
         condition: service_healthy
       keydb:
         condition: service_healthy
+      fabric-setup:
+        condition: service_completed_successfully
     networks:
       - landnet
 
