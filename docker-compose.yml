@@ -3,6 +3,7 @@ networks:
     name: land_registry_network
 
 volumes:
+  fabric_meta:
   orderer_data:
   peer0_stategov_data:
   peer0_operator_data:
@@ -26,6 +27,17 @@ services:
     volumes:
       - ./network:/work
       - ./scripts:/scripts:ro
+      - fabric_meta:/meta
+      - orderer_data:/data/orderer
+      - peer0_stategov_data:/data/peer0_stategov
+      - peer0_operator_data:/data/peer0_operator
+      - couchdb_stategov_data:/data/couchdb_stategov
+      - couchdb_operator_data:/data/couchdb_operator
+      - customer_mariadb_data:/data/customer_mariadb
+      - state_mariadb_data:/data/state_mariadb
+      - operator_mariadb_data:/data/operator_mariadb
+      - payment_mariadb_data:/data/payment_mariadb
+      - keydb_data:/data/keydb
     networks:
       - landnet
 
@@ -83,6 +95,9 @@ services:
       - "5984:5984"
     volumes:
       - couchdb_stategov_data:/opt/couchdb/data
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     networks:
       - landnet
 
@@ -96,6 +111,9 @@ services:
       - "6984:5984"
     volumes:
       - couchdb_operator_data:/opt/couchdb/data
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     networks:
       - landnet
 
@@ -262,6 +280,9 @@ services:
     volumes:
       - customer_mariadb_data:/var/lib/mysql
       - ./backend/customer-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -283,6 +304,9 @@ services:
     volumes:
       - state_mariadb_data:/var/lib/mysql
       - ./backend/state-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -304,6 +328,9 @@ services:
     volumes:
       - operator_mariadb_data:/var/lib/mysql
       - ./backend/operator-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -325,6 +352,9 @@ services:
     volumes:
       - payment_mariadb_data:/var/lib/mysql
       - ./backend/payment-service/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
@@ -344,6 +374,9 @@ services:
       - "6379:6379"
     volumes:
       - keydb_data:/data
+    depends_on:
+      fabric-init:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "keydb-cli", "ping"]
       interval: 10s
